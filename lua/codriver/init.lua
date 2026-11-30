@@ -140,16 +140,24 @@ local function status_command()
   notify(status.describe(session.snapshot()))
 end
 
----Hand the keyboard to Claude.
+---Report who now holds the keyboard, in the one phrasing per role that every
+---role-changing command shares.
+---@param role CodriverRole
+local function notify_role(role)
+  notify(role == "driver" and "codriver: Claude is driving" or "codriver: you're driving")
+end
+
+---Hand the keyboard to Claude — or, if Claude already has it, take it back.
+---
+---A toggle so one command (and one keymap, if the user binds it) covers both
+---directions; `:CodriverTakeback` stays as the unambiguous one-way return.
 local function handover_command()
-  M.role.set("driver")
-  notify("codriver: Claude is driving")
+  notify_role(M.role.toggle())
 end
 
 ---Take the keyboard back.
 local function takeback_command()
-  M.role.set("navigator")
-  notify("codriver: you're driving")
+  notify_role(M.role.set("navigator"))
 end
 
 ---Claim or release a dross task, for the current phase.
@@ -328,7 +336,11 @@ function M.setup(opts)
 
   -- Pure codriver commands, not sourced from the vendored capture above: no
   -- OWNED entry and no PREFLIGHT wrapping applies to them.
-  vim.api.nvim_create_user_command("CodriverHandover", handover_command, { desc = "Hand the keyboard to Claude" })
+  vim.api.nvim_create_user_command(
+    "CodriverHandover",
+    handover_command,
+    { desc = "Hand the keyboard to Claude, or take it back if Claude has it" }
+  )
   vim.api.nvim_create_user_command(
     "CodriverTakeback",
     takeback_command,

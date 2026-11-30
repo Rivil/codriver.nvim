@@ -1,7 +1,11 @@
+local dross_policy = require("codriver.hook.dross_policy")
+
 local M = {}
 
 local ALLOWED_HEADS = {
   rg = true,
+  grep = true,
+  find = true,
   git = true,
   ls = true,
   cat = true,
@@ -17,6 +21,37 @@ local GIT_ALLOWED_SUBCOMMANDS = {
   blame = true,
   ["ls-files"] = true,
   ["rev-parse"] = true,
+  ["symbolic-ref"] = true,
+}
+
+-- Options that turn an otherwise read-only head into a writer or a runner.
+-- Matched as substrings of the segment with quotes and backslashes stripped,
+-- so `find . "-delete"` cannot hide one; a false positive (a -name pattern
+-- that happens to contain "-delete") refuses, which is the safe direction.
+local HEAD_FORBIDDEN_OPTIONS = {
+  find = {
+    { "-delete", "find -delete deletes files" },
+    { "-exec", "find -exec/-execdir runs a command per file" },
+    { "-ok", "find -ok/-okdir runs a command per file" },
+    { "-fprint", "find -fprint/-fprint0/-fprintf writes a file" },
+    { "-fls", "find -fls writes a file" },
+  },
+  rg = {
+    { "--pre", "rg --pre runs a command per file" },
+  },
+  git = {
+    { "--output", "git --output writes a file" },
+  },
+}
+
+-- `git symbolic-ref` reads with one ref argument and writes with two (or
+-- with -d/-m); only the read form is allowed.
+local SYMBOLIC_REF_READ_FLAGS = {
+  ["-q"] = true,
+  ["--quiet"] = true,
+  ["--short"] = true,
+  ["--no-recurse"] = true,
+  ["--recurse"] = true,
 }
 
 local function trimHelper(text)
@@ -66,20 +101,64 @@ local function hasSubstitution(command)
   return false
 end
 
-local function segmentAllowed(segment, heads, git_subcommands)
-  local head = headToken(segment)
-  if type(head) == "string" and heads[head] then
-    if head == "git" then
-      local second = segmentToken(segment)
-      if type(second) == "string" and git_subcommands[second] then
-        return true
+---@param segment string
+---@return string? rule the forbidden option found, if any
+local function forbiddenOption(head, segment)
+  local options = HEAD_FORBIDDEN_OPTIONS[head]
+  if not options then
+    return nil
+  end
+  local flat = segment:gsub("[\"'\\]", "")
+  for _, entry in ipairs(options) do
+    if flat:find(entry[1], 1, true) then
+      return entry[2]
+    end
+  end
+  return nil
+end
+
+---@param segment string
+---@return boolean
+local function symbolicRefReadOnly(segment)
+  local positional = 0
+  local seen_subcommand = false
+  for word in segment:gmatch("%S+") do
+    if not seen_subcommand then
+      seen_subcommand = word == "symbolic-ref"
+    elseif word:sub(1, 1) == "-" then
+      if not SYMBOLIC_REF_READ_FLAGS[word] then
+        return false
       end
     else
-      return true
+      positional = positional + 1
+    end
+  end
+  return positional <= 1
+end
+
+---@return string? rule why the segment is refused, nil when allowed
+local function segmentRefusal(segment, heads, git_subcommands)
+  local head = headToken(segment)
+  if type(head) ~= "string" or not heads[head] then
+    return ("%s is not on the read-only shell allowlist"):format(tostring(head))
+  end
+
+  local forbidden = forbiddenOption(head, segment)
+  if forbidden then
+    return forbidden
+  end
+
+  if head == "git" then
+    local second = segmentToken(segment)
+    if type(second) ~= "string" or not git_subcommands[second] then
+      return ("git %s is not a read-only git subcommand"):format(tostring(second))
+    end
+    if second == "symbolic-ref" and not symbolicRefReadOnly(segment) then
+      return "git symbolic-ref may only read a ref (one argument, no -d/-m)"
     end
   end
 
-  return false
+  return nil
 end
 
 ---Copy `defaults` into a new set and add every string in `additions`. Never
@@ -110,29 +189,58 @@ function M.effective_allowlist(bash_allow)
   }
 end
 
-function M.allows(command, test_command, bash_allow)
+---Full verdict for a navigator Bash command, naming the rule that refused it.
+---@param command any
+---@param test_command string?
+---@param bash_allow table?
+---@return { allow: boolean, rule: string? }
+function M.evaluate(command, test_command, bash_allow)
+  if type(command) ~= "string" or trimHelper(command) == "" then
+    return { allow = false, rule = "an empty command" }
+  end
   if type(test_command) == "string" then
     if trimHelper(command) == trimHelper(test_command) then
-      return true
+      return { allow = true }
     end
   end
-  if hasRedirection(command) then
-    return false
+  -- A newline ends a command as surely as `;` does, and the segment splitter
+  -- below does not split on it — so it is refused outright.
+  if command:find("[\n\r]") then
+    return { allow = false, rule = "a newline chains commands" }
   end
-  if hasSubstitution(command) then
-    return false
-  end
+
+  -- Any `dross` anywhere in a chain sends the whole command to the dross
+  -- policy, which refuses every metacharacter: a dross call must run alone.
   local segs = splitHelper(command)
-  if #segs == 0 then
-    return false
-  end
-  local allowlist = M.effective_allowlist(bash_allow)
   for _, seg in ipairs(segs) do
-    if not segmentAllowed(seg, allowlist.heads, allowlist.git_subcommands) then
-      return false
+    if headToken(seg) == "dross" then
+      return dross_policy.evaluate(trimHelper(command))
     end
   end
 
-  return true
+  if hasRedirection(command) then
+    return { allow = false, rule = "output redirection (>) writes a file" }
+  end
+  if hasSubstitution(command) then
+    return { allow = false, rule = "command substitution runs a command the allowlist never saw" }
+  end
+  if #segs == 0 then
+    return { allow = false, rule = "an empty command" }
+  end
+  local allowlist = M.effective_allowlist(bash_allow)
+  for _, seg in ipairs(segs) do
+    local refusal = segmentRefusal(seg, allowlist.heads, allowlist.git_subcommands)
+    if refusal then
+      return { allow = false, rule = refusal }
+    end
+  end
+
+  return { allow = true }
 end
+
+---Boolean form of evaluate(), kept for existing callers.
+function M.allows(command, test_command, bash_allow)
+  return M.evaluate(command, test_command, bash_allow).allow
+end
+
 return M

@@ -614,6 +614,24 @@ describe("codriver", function()
         assert.is_truthy(last_notification():find("you're driving", 1, true))
       end)
 
+      it("takes the keyboard back when handover runs while Claude is driving", function()
+        codriver.setup({})
+        handler_for(_G.vim.api, "CodriverHandover")({})
+
+        handler_for(_G.vim.api, "CodriverHandover")({})
+
+        assert.are.equal("navigator", codriver.role.get())
+      end)
+
+      it("notifies with the takeback wording when handover toggles back", function()
+        codriver.setup({})
+        handler_for(_G.vim.api, "CodriverHandover")({})
+
+        handler_for(_G.vim.api, "CodriverHandover")({})
+
+        assert.is_truthy(last_notification():find("you're driving", 1, true))
+      end)
+
       it("survives being set up twice", function()
         codriver.setup({})
 

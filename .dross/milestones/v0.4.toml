@@ -1,0 +1,8 @@
+[milestone]
+  version = "v0.4"
+  title = "Real world usage - part 2"
+  status = "planning"
+  started = "2026-11-05"
+  base = "main"
+
+[scope]

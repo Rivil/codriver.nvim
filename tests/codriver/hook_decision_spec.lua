@@ -231,4 +231,231 @@ describe("codriver.hook.decision", function()
       assert.are.equal("allow", decide("Bash", { command = "rm x" }, { live = false }).permission)
     end)
   end)
+
+  -- The navigator runs dross planning skills: their CLI calls, their writes
+  -- under .dross/, and plain read-only shell. Everything /dross-execute and
+  -- /dross-quick use to write code stays refused, and so do .dross/gate/
+  -- (forged gate results) and .dross/local.toml (forged consent).
+  describe("navigator dross planning", function()
+    local ROOT = "/repo"
+    local CTX = { project_root = ROOT, cwd = ROOT }
+
+    local function run(tool, tool_input, session, ctx)
+      return decision.decide({ tool = tool, tool_input = tool_input }, session or NAVIGATOR, ctx or CTX)
+    end
+
+    local function bash(command, session)
+      return run("Bash", { command = command }, session)
+    end
+
+    local function write(path, ctx, session)
+      return run("Write", { file_path = path }, session, ctx)
+    end
+
+    it("allows dross planning calls", function()
+      for _, command in ipairs({
+        "dross rule show",
+        'dross phase create "01-ingest"',
+        "dross phase checkout 01-ingest",
+        "dross state set phase 01-ingest",
+        "dross deferred list",
+        "dross task add 01-ingest --title x",
+        "dross validate",
+      }) do
+        assert.are.equal("allow", bash(command).permission, command .. " must be allowed while navigator")
+      end
+    end)
+
+    it("refuses dross execute and the driver-only calls it and dross quick make", function()
+      -- execute also calls shared verbs (rule show, state set, task show);
+      -- those stay allowed. These are the ones only the code-writing loop uses.
+      for _, command in ipairs({
+        "dross execute begin 01-ingest",
+        "dross execute begin 01-ingest --solo",
+        "dross task status 01-ingest t-1 in_progress",
+        "dross task next 01-ingest",
+        "dross task dispatch 01-ingest t-1",
+        "dross task check 01-ingest t-1",
+        "dross changes record 01-ingest t-1 --files a.go",
+        "dross review context",
+        "dross stack loadout",
+        "dross checkout phase/01-ingest",
+        "dross quick begin --title x",
+        "dross quick end",
+        "dross base-branch",
+        "dross gate off",
+        "dross gate record",
+      }) do
+        assert.are.equal("deny", bash(command).permission, command .. " must be refused while navigator")
+      end
+    end)
+
+    it("names the matched rule in the refusal and keeps the navigator message", function()
+      local reason = bash("dross execute begin 01-ingest").reason
+      assert.is_not_nil(reason:find("dross execute is driver-only", 1, true), reason)
+      assert.is_not_nil(reason:lower():find("navigator", 1, true), reason)
+      assert.is_not_nil(reason:find(":CodriverHandover", 1, true), reason)
+
+      local task_reason = bash("dross task status 01-ingest t-1 done").reason
+      assert.is_not_nil(task_reason:find("dross task status is driver-only", 1, true), task_reason)
+    end)
+
+    it("refuses a dross call chained with anything", function()
+      for _, command in ipairs({
+        "dross rule show && touch x",
+        "dross rule show; rm -rf src",
+        "dross rule show || rm x",
+        "dross rule show | tee x",
+        "dross rule show > x",
+        "dross rule show < x",
+        "dross rule show `rm x`",
+        "dross rule show $(rm x)",
+        "dross rule show\nrm x",
+        "dross rule show & rm x",
+        "git status && dross rule show",
+      }) do
+        local result = bash(command)
+        assert.are.equal("deny", result.permission, ("%q must be refused"):format(command))
+      end
+      assert.is_not_nil(bash("dross rule show && touch x").reason:find("must run alone", 1, true))
+    end)
+
+    it("refuses a dross subcommand the shell could read differently from the hook", function()
+      for _, command in ipairs({
+        'dross "execute" begin',
+        "dross exec\\ute begin",
+        "dross $X begin",
+        "dross --verbose execute begin",
+        "dross task --phase x status",
+        "/usr/local/bin/dross execute begin",
+        "FOO=1 dross rule show",
+      }) do
+        assert.are.equal("deny", bash(command).permission, ("%q must be refused"):format(command))
+      end
+    end)
+
+    it("allows plain read-only shell", function()
+      for _, command in ipairs({
+        "ls -R .dross",
+        "git log --oneline",
+        "cat .dross/phases/01-ingest/spec.toml",
+        "head -20 README.md",
+        "grep -rn deferred .dross",
+        "find .dross -name '*.toml'",
+        "git status",
+        "git diff",
+        "git show HEAD",
+        "git symbolic-ref --short HEAD",
+      }) do
+        assert.are.equal("allow", bash(command).permission, command .. " must be allowed while navigator")
+      end
+    end)
+
+    it("refuses find with -delete or -exec", function()
+      for _, command in ipairs({ "find . -delete", "find . -exec rm {} +", "find . -execdir rm {} ;" }) do
+        assert.are.equal("deny", bash(command).permission, command .. " must be refused")
+      end
+    end)
+
+    it("allows a Write under .dross/", function()
+      assert.are.equal("allow", write(".dross/phases/01-ingest/spec.toml").permission)
+      assert.are.equal("allow", write(ROOT .. "/.dross/phases/01-ingest/spec.toml").permission)
+      assert.are.equal("allow", run("Edit", { file_path = ROOT .. "/.dross/handoff.md" }).permission)
+    end)
+
+    it("refuses a Write to .dross/gate/ in any case or spelling", function()
+      for _, path in ipairs({
+        ".dross/gate/green.json",
+        ROOT .. "/.dross/gate/green.json",
+        ".dross/gate",
+        ".dross/GATE/green.json",
+        ".dross/phases/../gate/green.json",
+        ".dross/./gate/green.json",
+      }) do
+        local result = write(path)
+        assert.are.equal("deny", result.permission, path .. " must be refused")
+        assert.is_not_nil(result.reason:find(".dross/gate/", 1, true), result.reason)
+      end
+    end)
+
+    it("refuses a Write to .dross/local.toml, which holds consent grants", function()
+      assert.are.equal("deny", write(".dross/local.toml").permission)
+      assert.are.equal("deny", write(".dross/LOCAL.toml").permission)
+    end)
+
+    it("refuses a Write that escapes .dross/ through .. or a symlink", function()
+      assert.are.equal("deny", write(".dross/../internal/x.go").permission)
+      assert.are.equal("deny", write(ROOT .. "/.dross/../internal/x.go").permission)
+      assert.are.equal("deny", write(".dross/phases/../../internal/x.go").permission)
+
+      local link_ctx = {
+        project_root = ROOT,
+        cwd = ROOT,
+        realpath = function(p)
+          if p == ROOT .. "/.dross/phases/01-ingest/link" then
+            return ROOT .. "/internal"
+          end
+          return nil
+        end,
+      }
+      assert.are.equal("deny", write(".dross/phases/01-ingest/link/x.go", link_ctx).permission)
+
+      local dangling_ctx = {
+        project_root = ROOT,
+        cwd = ROOT,
+        realpath = function(p)
+          if p == ROOT .. "/.dross/phases/01-ingest/spec.toml" then
+            return false
+          end
+          return nil
+        end,
+      }
+      assert.are.equal("deny", write(".dross/phases/01-ingest/spec.toml", dangling_ctx).permission)
+    end)
+
+    it("refuses a Write outside .dross/, naming the rule", function()
+      for _, path in ipairs({ "internal/x.go", ROOT .. "/internal/x.go", ROOT .. "/.drossy/x", "/elsewhere/.dross/x" }) do
+        local result = write(path)
+        assert.are.equal("deny", result.permission, path .. " must be refused")
+        assert.is_not_nil(result.reason:find("only under .dross/", 1, true), result.reason)
+      end
+    end)
+
+    it("refuses every .dross/ write when the project root is unknown", function()
+      assert.are.equal("deny", write(".dross/phases/01-ingest/spec.toml", {}).permission)
+      assert.are.equal("deny", decide("Write", { file_path = ROOT .. "/.dross/x" }, NAVIGATOR).permission)
+    end)
+
+    it("leaves driver mode unchanged", function()
+      for _, command in ipairs({
+        "dross execute begin 01-ingest",
+        "find . -delete",
+        "rm -rf build",
+        "dross rule show && touch x",
+      }) do
+        assert.are.equal("allow", bash(command, DRIVER).permission, command .. " must be allowed while driver")
+      end
+      for _, path in ipairs({ "internal/x.go", ".dross/gate/green.json", ".dross/../internal/x.go" }) do
+        assert.are.equal("allow", write(path, CTX, DRIVER).permission, path .. " must be allowed while driver")
+      end
+    end)
+  end)
+
+  describe("resolve_path", function()
+    it("collapses . and .. lexically and anchors relative paths at base", function()
+      assert.are.equal("/repo/internal/x.go", decision.resolve_path(".dross/../internal/x.go", "/repo"))
+      assert.are.equal("/repo/.dross/x", decision.resolve_path("/repo/./.dross//x", "/"))
+      assert.are.equal("/", decision.resolve_path("/../..", "/"))
+    end)
+
+    it("follows a symlinked component, then applies .. to its target", function()
+      local function realpath(p)
+        if p == "/repo/.dross/link" then
+          return "/elsewhere/deep"
+        end
+        return nil
+      end
+      assert.are.equal("/elsewhere/x", decision.resolve_path("/repo/.dross/link/../x", "/", realpath))
+    end)
+  end)
 end)
