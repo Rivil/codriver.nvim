@@ -1,0 +1,6 @@
+{
+  "phase": "unlinked-session-guard",
+  "base": "milestone/v0.4",
+  "base_commit": "ed753e4cec8cc3fb1c188d1eb3e5ab1569b5053c",
+  "tasks": {}
+}
