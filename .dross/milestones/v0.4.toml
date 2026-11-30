@@ -1,8 +1,12 @@
+phases = ["unlinked-session-guard", "external-terminal-tmux"]
+
 [milestone]
   version = "v0.4"
   title = "Real world usage - part 2"
-  status = "planning"
+  status = "active"
   started = "2026-11-05"
   base = "main"
 
 [scope]
+  success_criteria = ["Claude runs in a terminal outside Neovim (e.g. a tmux session in an iTerm window on another monitor) and stays linked: :CodriverSend, diffs, the winbar and role enforcement behave exactly as with the in-editor pane.", "A Claude launched outside Neovim without codriver's session env never silently runs unenforced — codriver detects the missing link and tells you, rather than the hook quietly allowing every write."]
+  non_goals = ["No per-terminal-emulator integrations beyond tmux — no native iTerm/Ghostty/kitty/WezTerm control APIs; any other terminal is served by a copy-paste attach command.", "No cross-machine linking — Claude and Neovim run on the same host; no remote/SSH-tunnelled sessions."]
