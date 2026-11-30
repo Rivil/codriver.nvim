@@ -1,3 +1,5 @@
+new = ["notes.json"]
+
 [phase]
   id = "unlinked-session-guard"
   title = "unlinked-session-guard"
@@ -5,7 +7,7 @@
 
 [[criteria]]
   id = "c-1"
-  text = "When a codriver Neovim is live and its working directory contains Claude's project directory, a hook call carrying no codriver session env is enforced under that Neovim's current role — navigator: writes and non-allowlisted Bash denied exactly as for a linked navigator; driver: allowed."
+  text = "When a codriver Neovim is live and its session's project directory (the directory :CodriverStart armed the hook in, fixed for the session) contains Claude's project directory, a hook call carrying no codriver session env is enforced under that Neovim's current role — navigator: writes and non-allowlisted Bash denied exactly as for a linked navigator; driver: allowed."
 
 [[criteria]]
   id = "c-2"
@@ -21,11 +23,11 @@
 
 [[criteria]]
   id = "c-5"
-  text = "When more than one live codriver Neovim matches the project, an unlinked Claude is enforced under the most restrictive of their roles — navigator if any of them is navigator."
+  text = "When more than one live codriver Neovim matches the project, an unlinked Claude is enforced under the most restrictive of them: a call is denied if any matched session's decision would deny it, independent of pid or scan order."
 
 [[criteria]]
   id = "c-6"
-  text = "A linked Claude (codriver session env present) is decided exactly as today, from its own session's record only — another live Neovim's role never overrides it, and it never gets the unlinked message."
+  text = "A linked Claude whose own session is live (CODRIVER_STATE_FILE set and its Neovim alive) is decided exactly as today, from its own session's record only — another live Neovim's role never overrides it, and it never gets the unlinked message. A CODRIVER_STATE_FILE that is set but names a dead or missing session counts as unlinked."
 
 [[criteria]]
   id = "c-7"
@@ -33,11 +35,15 @@
 
 [[criteria]]
   id = "c-8"
-  text = "A live Neovim's state record that is unreadable, corrupt, or has no project directory is never matched — it neither restricts an unlinked Claude nor notifies."
+  text = "A live Neovim's state record that is unreadable, unparseable, or has no project directory is never matched — it neither restricts an unlinked Claude nor notifies. A parseable, matched record whose role is neither navigator nor driver is denied as indeterminate, with the unlinked note."
 
 [[criteria]]
   id = "c-9"
   text = "A state record left by a Neovim that crashed is not treated as live even if its pid has been reused — liveness for the unlinked check also requires the record's Neovim address to accept a connection."
+
+[[criteria]]
+  id = "c-10"
+  text = "State records are published to and scanned from a directory that does not depend on NVIM_APPNAME, so a codriver Neovim run under any NVIM_APPNAME is found by the hook."
 
 [[decisions]]
   key = "unlinked_role"
@@ -74,6 +80,16 @@
   class = "concurrency"
   outcome = "covered"
   criteria = ["c-9"]
+
+[[edges]]
+  class = "adjacency"
+  outcome = "dismissed"
+  reason = "A Claude launched in a project subdirectory may not load the project's .claude/settings.local.json, so the hook never runs; that is hook installation, out of this guard's reach."
+
+[[edges]]
+  class = "encoding"
+  outcome = "dismissed"
+  reason = "Case-only path differences on case-insensitive APFS cannot bite: vim.uv.fs_realpath returns on-disk case (verified 2026-11-30), and c-7 resolves both paths through it."
 
 [[deferred]]
   id = "cbe8477074c9bfda"

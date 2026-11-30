@@ -1,0 +1,101 @@
+task_seq = 0
+
+[phase]
+  id = "unlinked-session-guard"
+
+[[task]]
+  id = "t-1"
+  wave = 1
+  title = "Record address/project_dir, enumerate state records"
+  files = ["lua/codriver/hook/state.lua", "tests/codriver/hook_state_spec.lua", "tests/nvim/hook_state_check.lua"]
+  description = "Records live under an NVIM_APPNAME-independent dir ($XDG_STATE_HOME or ~/.local/state, then /codriver) (c-10).\npublish() writes `address` always and `project_dir` only while set_serving(dir) holds a dir; every publish re-applies it, clear() resets it.\nNew scan() lists <dir>/<pid>.json as { pid_from_name, record|nil, err }. SCHEMA stays 1.\n"
+  covers = ["c-8", "c-10"]
+  test_contract = ["path() and scan()'s directory are identical with NVIM_APPNAME unset and set to \"foo\"; a regression to stdpath(\"state\") fails this", "a file containing `{not json` yields record=nil, err=\"corrupt\", and scan() still returns the valid records beside it", "a mode-000 record (real fs, hook_state_check) yields record=nil instead of raising", "`<pid>.json.tmp` and `notes.json` are never returned by scan()", "a missing state dir makes scan() return {} instead of raising", "publish({role, address}) with set_serving(dir) round-trips address and project_dir; with serving unset, project_dir reads back nil, not vim.NIL", "set_serving(dir) then a role-only publish() (the handover republish) still writes project_dir — if it drops it, the guard disarms after the first :CodriverHandover", "clear() resets serving: the next publish() writes no project_dir", "a schema-1 record with no address/project_dir still probes live with its role via probe(); the linked path is unchanged"]
+  status = "pending"
+
+[[task]]
+  id = "t-2"
+  wave = 1
+  title = "Pure unlinked matcher: boundary, symlinks, liveness"
+  files = ["lua/codriver/hook/unlinked.lua", "tests/codriver/hook_unlinked_spec.lua"]
+  description = "Pure module (no vim.*). contains(nvim_dir, claude_dir, realpath) resolves both via decision.resolve_path and matches on a segment boundary.\nmatch(entries, claude_dir, deps) returns every valid, live, containing entry as probe-shaped sessions; deps = { realpath, pid_alive, connectable }.\nField names (address, project_dir, role, schema, pid) as written by t-1.\n"
+  covers = ["c-4", "c-5", "c-7", "c-8", "c-9"]
+  test_contract = ["contains(\"/code/app\",\"/code/app-old\") is false; (\"/code/app\",\"/code/app/sub\") and (\"/code/app\",\"/code/app\") are true; (\"/code/app/sub\",\"/code/app\") is false", "contains(\"/\", \"/anything\") is true — a bare prefix..\"/\" check yields \"//\" and fails this", "a trailing slash on either side does not change the result", "an injected realpath /tmp -> /private/tmp makes (\"/private/tmp/x\",\"/tmp/x/y\") and the reverse true", "a realpath returning false (dangling symlink) on either side leaves the entry unmatched", "record=nil, project_dir missing / \"\" / non-string, address missing, schema ~= 1, or record.pid ~= pid_from_name: never in match() output (c-8)", "pid_alive=true but connectable=false: excluded (c-9); pid_alive=false: excluded and connectable never called (c-4)", "connectable is never called for an entry whose project_dir does not contain claude_dir", "a matched record with role \"banana\" is returned (not filtered as corrupt), so t-3 can deny it as indeterminate", "two live containing entries (driver + navigator): both returned, order-independent (c-5)", "claude_dir nil/\"\"/unresolvable and match({}, ...) both return {}"]
+  status = "pending"
+
+[[task]]
+  id = "t-3"
+  wave = 1
+  title = "Most-restrictive unlinked decision and unlinked note"
+  files = ["lua/codriver/hook/decision.lua", "tests/codriver/hook_decision_spec.lua"]
+  description = "decision.decide_unlinked(payload, sessions, ctx): {} -> allow; else run decide() per session and deny if ANY denies.\nreason = that deny's role reason + exported decision.UNLINKED_NOTE (\"not linked to the live codriver session\" + \":CodriverStart\"). decide() itself is unchanged.\nRead the session-table fixtures at the top of hook_decision_spec.lua before adding cases.\n"
+  covers = ["c-1", "c-2", "c-5", "c-6", "c-8"]
+  test_contract = ["parity table: for Edit, Write, MultiEdit, NotebookEdit, Bash \"rm x\", Bash \"git status\", Bash <test_command>, Read, an unknown tool, a .dross/ write and a write_allow path, decide_unlinked(p,{rec}).permission == decide(p,rec).permission for both roles (unlinked_role)", "{driver,navigator} and {navigator,driver} both deny Edit — order cannot flip c-5", "two navigators whose bash_allow differ deny a command only one allows (any-deny, not first-match)", "a matched record with role \"banana\" denies with the indeterminate reason AND UNLINKED_NOTE (c-8, c-2)", "every deny from decide_unlinked contains UNLINKED_NOTE and the role reason", "sessions={} allows with no reason (c-4)", "no reason from plain decide() ever contains UNLINKED_NOTE (c-6 message isolation)"]
+  status = "pending"
+
+[[task]]
+  id = "t-4"
+  wave = 1
+  title = "Per-Claude-session unlinked notification in Neovim"
+  files = ["lua/codriver/hook/notify.lua", "tests/codriver/hook_notify_spec.lua"]
+  description = "notify.unlinked(payload) shows one WARN per session_id for the life of the instance, no time window. Payload is untrusted RPC data.\n"
+  covers = ["c-3"]
+  test_contract = ["three unlinked({session_id=\"A\"}) calls produce exactly one vim.notify at WARN; session \"B\" produces a second", "injected clock advanced 10 minutes, same id: still one notify (refused()'s 1s window must not be reused)", "session_id nil, session_id {} and a non-table payload: one notify total under a shared \"unknown\" key, no error raised", "a session_id containing \"\\n\" produces a single-line message", "the message contains \"not linked\" and \":CodriverStart\"", "_reset() clears the unlinked seen-set as well as refused()'s state"]
+  status = "pending"
+
+[[task]]
+  id = "t-5"
+  wave = 1
+  title = "Make hook subprocesses hermetic in the nvim harness"
+  files = ["tests/nvim/harness.lua", "tests/nvim/harness_selfcheck_check.lua", "tests/nvim/hook_entrypoint_check.lua"]
+  description = "harness.setup() clears inherited CLAUDE_PROJECT_DIR, CODRIVER_STATE_FILE, CODRIVER_NVIM_ADDRESS and points XDG_STATE_HOME at the sandbox, exposing the pre-sandbox value as harness.real_xdg_state_home.\nhook_entrypoint_check.lua:22 must read harness.real_xdg_state_home (it captures XDG_STATE_HOME after setup() today); the selfcheck's nested mise run must get the real value, since mise's trust store lives under it.\n"
+  covers = []
+  test_contract = ["selfcheck: with CLAUDE_PROJECT_DIR / CODRIVER_STATE_FILE set in the parent env, a child started by harness.run_hook sees them unset", "selfcheck: the child's state dir is under harness.sandbox_root even when the parent exported a real XDG_STATE_HOME", "hook_entrypoint_check's `mise where neovim` scenario still passes, reading harness.real_xdg_state_home rather than a vim.env value captured after setup()"]
+  status = "pending"
+
+  [[task.preconditions]]
+    run = "mise run test-nvim"
+
+[[task]]
+  id = "t-6"
+  wave = 2
+  depends_on = ["t-1", "t-5"]
+  title = "Publish project_dir only while the session runs"
+  files = ["lua/codriver/init.lua", "lua/codriver/session.lua", "tests/nvim/session_record_check.lua", "tests/codriver/session_spec.lua"]
+  description = "init.setup() publishes `address` on every publish. session.ensure_server() calls set_serving(<dir arm() installed the hook in>) and republishes on started and already_running; stop() keeps clear().\nproject_dir is fixed for the session — no DirChanged republish. Before keying on it, confirm vendor().state.server is nil after a successful vendored stop().\n"
+  covers = ["c-1", "c-4"]
+  test_contract = ["after setup() with no :CodriverStart, the record has address but no project_dir (liveness_means_session_running)", "after ensure_server(), the on-disk record's project_dir equals the dir arm() wrote .claude/settings.local.json into", "role.set(\"driver\") while running keeps project_dir", ":cd to another dir while running leaves project_dir unchanged", "stop() removes the record; stop() then ensure_server() restores the record with the in-memory role and project_dir (restart republish, missing today)", "session_spec (fake vendor): a failed vendored start never calls set_serving; already_running does (idempotent); stop() never does"]
+  status = "pending"
+
+[[task]]
+  id = "t-7"
+  wave = 2
+  depends_on = ["t-1", "t-2", "t-3", "t-5"]
+  title = "Route unlinked hook calls through the guard"
+  files = ["scripts/codriver-hook.lua", "tests/nvim/unlinked_guard_check.lua"]
+  description = "CODRIVER_STATE_FILE set AND its probe live -> today's linked path, no scan. Otherwise (unset, empty, dead or missing) state.scan() + unlinked.match() with real realpath, vim.uv.kill and connectable (sockconnect then chanclose), then decide_unlinked.\nClaude's dir: CLAUDE_PROJECT_DIR, then payload cwd, no process-cwd fallback. A raise after a match denies with the unlinked note; a raise inside scan/match allows.\nFirst grep tests/nvim/*_check.lua for run_hook calls with empty/absent CODRIVER_STATE_FILE and confirm none can see a record carrying project_dir.\n"
+  covers = ["c-1", "c-2", "c-4", "c-5", "c-6", "c-7", "c-8", "c-9", "c-10"]
+  test_contract = ["live `nvim --headless --listen <sock>` navigator record, project_dir=P, CLAUDE_PROJECT_DIR=P/sub: Edit and Bash \"rm x\" each give one JSON deny containing UNLINKED_NOTE; Bash \"git status\" and Read give empty stdout (c-1)", "same record flipped to driver: Edit gives empty stdout (c-1)", "crashed nvim: spawn nvim --listen, kill -9 it, write a record with pid = a live `sleep 60`: empty stdout, exit 0 (c-9)", "no records, only dead-pid records, or a record without project_dir: empty stdout (c-4)", "a corrupt or chmod-000 record with a live pid and live address, each alone: empty stdout (c-8)", "driver + navigator live, both containing: deny (c-5)", "project dir reached through a symlink the check creates matches; a sibling \"P-old\" project is allowed (c-7)", "CODRIVER_STATE_FILE pointing at a live driver record while a live navigator record also contains the project: empty stdout; a linked navigator deny lacks UNLINKED_NOTE (c-6)", "CODRIVER_STATE_FILE set to a nonexistent path, and to a dead-pid record, with a live navigator record containing the project: deny containing UNLINKED_NOTE (c-6 fall-through, no_opt_out)", "CODRIVER_STATE_FILE=\"\" is treated as unlinked and enforced (no_opt_out)", "a navigator record published under a child run with NVIM_APPNAME=foo is found by a hook run without it (c-10)", "decide_unlinked forced to raise after a navigator match: deny containing UNLINKED_NOTE", "source-text assertion: the hook's mirrored fallback text contains decision.UNLINKED_NOTE verbatim", "every scenario: stdout is \"\" or exactly one JSON document, exit 0"]
+  status = "pending"
+
+[[task]]
+  id = "t-8"
+  wave = 3
+  depends_on = ["t-4", "t-7"]
+  title = "Notify matched Neovims once per Claude session"
+  files = ["scripts/codriver-hook.lua", "tests/nvim/unlinked_notify_check.lua"]
+  description = "On any unlinked match (allow or deny), rpcnotify each matched record's address with notify.unlinked({session_id}); a no-op if the loaded notify module lacks unlinked(). Suppress the per-call refused() notify for unlinked denies.\nReuse enforcement_notify_check.lua's vim.system + vim.wait runner — a blocking :wait() never accepts the hook's RPC connection.\n"
+  covers = ["c-3", "c-4", "c-6"]
+  test_contract = ["three navigator-denied calls with session_id \"s1\": exactly one unlinked notification and zero \"was blocked on\" refused() messages", "a fourth call with \"s2\" produces a second notification", "a driver-role match still notifies once (detection, not refusal)", "no record, dead-pid record, or record without project_dir: zero notifications (c-4)", "a linked call never produces an unlinked notification (c-6)", "a matched record whose address is dead: decision unchanged, hook exits 0 within the run timeout"]
+  status = "pending"
+
+[[task]]
+  id = "t-9"
+  wave = 3
+  depends_on = ["t-6", "t-7"]
+  title = "End-to-end guard against a real codriver session"
+  files = ["tests/nvim/unlinked_e2e_check.lua"]
+  description = "Real codriver.setup() + session.ensure_server() in a sandbox project dir, hook run with CODRIVER_STATE_FILE=\"\" and CLAUDE_PROJECT_DIR=<armed dir>. Proves the fields the plugin publishes are the ones the hook reads.\nUse session_lifecycle_check.lua as the template; if sockconnect to this process's own address stalls under :wait(), switch to t-8's async runner.\n"
+  covers = ["c-1", "c-4"]
+  test_contract = ["Edit is denied with UNLINKED_NOTE", "role.set(\"driver\") allows; role.set(\"navigator\") denies again (project_dir survives the republish)", ":cd to an unrelated dir after start: Edit is still denied (project_dir fixed for the session)", "session.stop() gives allow with empty stdout", "setup() alone, without ensure_server(), allows"]
+  status = "pending"
