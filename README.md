@@ -122,18 +122,26 @@ Start a session with `:CodriverStart` — it brings the server up, then opens
 Claude in a terminal already connected to this Neovim instance. You set no
 environment variables, port, or lockfile path by hand.
 
-| Command                                     | What it does                                          |
-| ------------------------------------------- | ----------------------------------------------------- |
-| `:CodriverStart` / `:CodriverStop`          | Open / tear down the session                          |
-| `:CodriverStatus`                           | One line: listening, and whether Claude has connected |
-| `:Codriver` / `:CodriverFocus`              | Toggle / smart-focus the Claude terminal              |
-| `:CodriverOpen` / `:CodriverClose`          | Show / hide the terminal window                       |
-| `:CodriverSend` (`<leader>cs`)              | Send the buffer/visual selection as an at-mention     |
-| `:CodriverAdd` / `:CodriverTreeAdd`         | Add a file or tree selection to context               |
-| `:CodriverSendText` (`<leader>cS`)          | Send text to the terminal and submit it               |
-| `:CodriverDiffAccept` / `:CodriverDiffDeny` | Accept / reject the current proposed diff             |
-| `:CodriverCloseAllDiffs`                    | Close pending diffs, leaving accepted ones            |
-| `:CodriverSelectModel`                      | Pick a model and open the terminal with it            |
+| Command                                     | What it does                                            |
+| ------------------------------------------- | ------------------------------------------------------- |
+| `:CodriverStart` / `:CodriverStop`          | Open / tear down the session                            |
+| `:CodriverStatus`                           | One line: listening, and whether Claude has connected   |
+| `:Codriver` / `:CodriverFocus`              | Toggle / smart-focus the Claude terminal                |
+| `:CodriverOpen` / `:CodriverClose`          | Show / hide the terminal window                         |
+| `:CodriverSend` (`<leader>cs`)              | Send the buffer/visual selection as an at-mention       |
+| `:CodriverAdd` / `:CodriverTreeAdd`         | Add a file or tree selection to context                 |
+| `:CodriverSendText` (`<leader>cS`)          | Send text to the terminal and submit it                 |
+| `:CodriverDiffAccept` / `:CodriverDiffDeny` | Accept / reject the current proposed diff               |
+| `:CodriverCloseAllDiffs`                    | Close pending diffs, leaving accepted ones              |
+| `:CodriverSelectModel`                      | Pick a model and open the terminal with it              |
+| `:CodriverHandover`                         | Toggle the keyboard: hand it to Claude, or take it back |
+| `:CodriverTakeback`                         | Take the keyboard back (never hands it over)            |
+
+Claude starts as the **navigator**: it can read and advise but not write.
+`:CodriverHandover` makes it the **driver**, so its edits go through, and
+running it again hands the keyboard back to you. `:CodriverTakeback` only
+goes one way, so it is safe to run when you don't know the current role. The
+winbar shows which role Claude holds.
 
 `:CodriverStatus` reports listening and connected as two distinguishable
 states — a server that is up with nothing attached never reads as "Claude
