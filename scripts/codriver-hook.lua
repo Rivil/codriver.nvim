@@ -83,6 +83,31 @@ if ok_state then
   end
 end
 
+---@param value any
+---@return string|nil
+local function nonempty(value)
+  if type(value) == "string" and value ~= "" then
+    return value
+  end
+  return nil
+end
+
+---The filesystem half of decision.resolve_path: the resolved path, nil when
+---`p` does not exist, or false when it exists but will not resolve (a
+---dangling symlink), which the decision core treats as unresolvable.
+---@param p string
+---@return string|false|nil
+local function realpath(p)
+  local real = vim.uv.fs_realpath(p)
+  if real then
+    return real
+  end
+  if vim.uv.fs_lstat(p) then
+    return false
+  end
+  return nil
+end
+
 ---Read stdin, decode Claude Code's hook payload, and run the pure decision
 ---core. Isolated in its own function so the pcall below can fall back to
 ---`probe` (already known-good) without losing it to the same failure.
@@ -90,14 +115,21 @@ end
 local function decide()
   local raw = io.read("*a") or ""
   local ok_decode, decoded = pcall(vim.json.decode, raw)
-  local tool_name, tool_input
+  local tool_name, tool_input, decoded_cwd
   if ok_decode and type(decoded) == "table" then
     tool_name = decoded.tool_name
     tool_input = decoded.tool_input
+    decoded_cwd = decoded.cwd
   end
 
   local decision = require("codriver.hook.decision")
-  local result = decision.decide({ tool = tool_name, tool_input = tool_input }, probe)
+  local result = decision.decide({ tool = tool_name, tool_input = tool_input }, probe, {
+    -- Claude Code sets CLAUDE_PROJECT_DIR for every hook command; the
+    -- payload's cwd is the fallback, and follows Claude's own `cd`.
+    project_root = nonempty(os.getenv("CLAUDE_PROJECT_DIR")) or nonempty(decoded_cwd),
+    cwd = nonempty(decoded_cwd),
+    realpath = realpath,
+  })
   return result, tool_name, tool_input
 end
 

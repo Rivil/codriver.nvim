@@ -219,6 +219,72 @@ describe("codriver.hook.bash", function()
     end)
   end)
 
+  describe("read-only heads and their write-capable options", function()
+    it("refuses a newline anywhere, since it chains commands like ;", function()
+      -- The segment splitter never split on newlines, so `git status\nrm x`
+      -- used to read as one allowlisted `git status` segment.
+      all_refused({ "git status\nrm -rf lua", "ls\r\nrm x", "rg x lua/\ntouch y" }, "a newline ends a command")
+    end)
+
+    it("allows grep and find, but not find's writing or executing actions", function()
+      all_allowed({ "grep -rn pat lua/", "find . -name '*.lua'", "find .dross -type f" }, "read-only search")
+      all_refused({
+        "find . -delete",
+        'find . "-delete"',
+        "find . -exec rm {} +",
+        "find . -execdir rm {} +",
+        "find . -ok rm {} ;",
+        "find . -fprint out",
+        "find . -fls out",
+      }, "the find action writes or runs a command")
+    end)
+
+    it("refuses rg --pre and git --output, which run a command or write a file", function()
+      all_refused({
+        "rg --pre rm x lua/",
+        "rg --pre=rm x lua/",
+        "git diff --output=x",
+        "git log --output x",
+      }, "the option runs a command or writes a file")
+    end)
+
+    it("allows git symbolic-ref only in its one-argument read form", function()
+      all_allowed(
+        { "git symbolic-ref HEAD", "git symbolic-ref --short HEAD", "git symbolic-ref -q HEAD" },
+        "reads a ref"
+      )
+      all_refused({
+        "git symbolic-ref HEAD refs/heads/x",
+        "git symbolic-ref -d HEAD",
+        "git symbolic-ref --delete HEAD",
+        "git symbolic-ref -m msg HEAD refs/heads/x",
+      }, "the form writes or deletes a ref")
+    end)
+  end)
+
+  describe("evaluate", function()
+    it("names the rule that refused the command", function()
+      assert.are.equal("output redirection (>) writes a file", bash.evaluate("ls > x").rule)
+      assert.are.equal("rm is not on the read-only shell allowlist", bash.evaluate("rm x").rule)
+      assert.are.equal("git commit is not a read-only git subcommand", bash.evaluate("git commit -m x").rule)
+      assert.are.equal("find -delete deletes files", bash.evaluate("find . -delete").rule)
+      assert.are.equal("dross execute is driver-only", bash.evaluate("dross execute begin x").rule)
+    end)
+
+    it("refuses a non-string command rather than raising", function()
+      assert.has_no.errors(function()
+        bash.evaluate(nil, TEST_COMMAND)
+      end)
+      assert.is_false(bash.evaluate(nil, TEST_COMMAND).allow)
+    end)
+
+    it("sends dross to the dross policy even when bash_allow lists dross as a head", function()
+      local bash_allow = { heads = { "dross" } }
+      assert.is_falsy(bash.allows("dross execute begin x", TEST_COMMAND, bash_allow))
+      assert.is_falsy(bash.allows("dross rule show; rm x", TEST_COMMAND, bash_allow))
+    end)
+  end)
+
   describe("effective_allowlist", function()
     it("returns defaults only when bash_allow is nil", function()
       local allowlist = bash.effective_allowlist(nil)

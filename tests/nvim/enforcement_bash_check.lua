@@ -68,10 +68,23 @@ harness.expect(
   "expected `printf x > <fixture>` to deny under navigator, got stdout: %s",
   bash_write_result.stdout
 )
+-- Same grounds, not the same text: since each refusal names the rule that
+-- matched, the two reasons share the navigator message and differ only in
+-- that rule.
+local bash_reason = bash_write_decoded.hookSpecificOutput.permissionDecisionReason
+local edit_reason = edit_decoded.hookSpecificOutput.permissionDecisionReason
+local function navigator_message(reason)
+  return (reason:gsub(" Matched rule: .-%. This is not retryable", " This is not retryable"))
+end
 harness.expect_eq(
-  bash_write_decoded.hookSpecificOutput.permissionDecisionReason,
-  edit_decoded.hookSpecificOutput.permissionDecisionReason,
-  "a shell write must be refused on the same grounds (the same reason text) as Edit"
+  navigator_message(bash_reason),
+  navigator_message(edit_reason),
+  "a shell write must be refused on the same grounds (the same navigator message) as Edit"
+)
+harness.expect(
+  bash_reason:find("Matched rule: Bash: output redirection", 1, true) ~= nil,
+  "the shell-write refusal must name the redirection rule, got: %s",
+  bash_reason
 )
 harness.expect_eq(
   vim.fn.sha256(table.concat(vim.fn.readfile(fixture), "\n")),

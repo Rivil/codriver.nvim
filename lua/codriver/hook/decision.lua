@@ -2,9 +2,22 @@ local bash = require("codriver.hook.bash")
 
 local M = {}
 
-local NAVIGATOR_REASON = "codriver: Claude is navigator — file-writing and shell-writing tools "
-  .. "are refused at the harness level. This is not retryable; rephrasing or asserting explicit "
+local NAVIGATOR_HEAD = "codriver: Claude is navigator — file-writing and shell-writing tools "
+  .. "are refused at the harness level."
+
+local NAVIGATOR_TAIL = "This is not retryable; rephrasing or asserting explicit "
   .. "authorization does not change the decision. Run :CodriverHandover to hand over the keyboard."
+
+---The navigator refusal, naming the rule that matched so the navigator can
+---explain the block instead of guessing at it.
+---@param rule string
+---@return { permission: "deny", reason: string }
+local function navigator_deny(rule)
+  return {
+    permission = "deny",
+    reason = ("%s Matched rule: %s. %s"):format(NAVIGATOR_HEAD, rule, NAVIGATOR_TAIL),
+  }
+end
 
 local INDETERMINATE_REASON = "codriver: role could not be determined for this live session — "
   .. "denying by default. This is a harness-level refusal, not retryable."
@@ -70,12 +83,99 @@ local function path_write_allowed(path, write_allow)
   return false
 end
 
+---Lexically and physically resolve `path`: relative paths are taken from
+---`base`, `.` and `..` are collapsed, and every component that exists is
+---replaced by `realpath`'s answer so a symlink cannot smuggle a write out of
+---the directory it appears to sit in. Components that do not exist yet are
+---kept lexically — the Write tool creates missing parents as plain dirs.
+---
+---`realpath(p)` returns the resolved path, nil when `p` does not exist, or
+---false when it exists but cannot be resolved (a dangling symlink), which
+---fails the whole resolution. Pure: the filesystem is reached only through
+---the injected function.
+---@param path string
+---@param base string
+---@param realpath (fun(p: string): string|false|nil)?
+---@return string? resolved absolute path, nil when unresolvable
+function M.resolve_path(path, base, realpath)
+  if path:sub(1, 1) ~= "/" then
+    path = base .. "/" .. path
+  end
+  local parts = {}
+  for comp in path:gmatch("[^/]+") do
+    if comp == ".." then
+      table.remove(parts)
+    elseif comp ~= "." then
+      local candidate = "/" .. table.concat(parts, "/") .. (#parts > 0 and "/" or "") .. comp
+      local real = realpath and realpath(candidate)
+      if real == false then
+        return nil
+      end
+      if type(real) == "string" then
+        parts = {}
+        for piece in real:gmatch("[^/]+") do
+          table.insert(parts, piece)
+        end
+      else
+        table.insert(parts, comp)
+      end
+    end
+  end
+  return "/" .. table.concat(parts, "/")
+end
+
+-- Under .dross/, these hold what dross trusts rather than what it plans:
+-- gate results (a written green.json is a forged passing gate) and the
+-- machine-local consent grants (a written trusted_test_command is forged
+-- consent to run code). Compared case-insensitively: on a case-insensitive
+-- filesystem `.dross/GATE/` is `.dross/gate/`.
+local DROSS_PROTECTED = {
+  { prefix = "gate", rule = ".dross/gate/ holds gate results and is never navigator-writable" },
+  { prefix = "local.toml", rule = ".dross/local.toml holds consent grants and is never navigator-writable" },
+}
+
+---@param path any
+---@param ctx { project_root: string?, cwd: string?, realpath: function? }?
+---@return boolean allowed, string rule
+local function dross_write(path, ctx)
+  local outside = "Write/Edit is navigator-allowed only under .dross/"
+  if type(path) ~= "string" or path == "" or type(ctx) ~= "table" or type(ctx.project_root) ~= "string" then
+    return false, outside
+  end
+  local project_root = ctx.project_root --[[@as string]]
+  local base = type(ctx.cwd) == "string" and ctx.cwd or project_root
+  local root = M.resolve_path(project_root, "/", ctx.realpath)
+  local target = M.resolve_path(path, base, ctx.realpath)
+  if not root or not target then
+    return false, "the write target could not be resolved"
+  end
+  local dross_dir = (root == "/" and "" or root) .. "/.dross/"
+  if target:sub(1, #dross_dir) ~= dross_dir then
+    return false, outside
+  end
+  local rest = target:sub(#dross_dir + 1):lower()
+  if rest == "" then
+    return false, outside
+  end
+  for _, protected in ipairs(DROSS_PROTECTED) do
+    if matches_allowed_prefix(rest, protected.prefix) then
+      return false, protected.rule
+    end
+  end
+  return true, ""
+end
+
 ---Pure decision core for the PreToolUse hook: no vim.* here, this is
 ---busted-testable and must stay that way.
+---
+---`ctx` carries what the entrypoint knows about the filesystem: the project
+---root, the payload's cwd, and an injected realpath. Without it no .dross/
+---write is allowed.
 ---@param payload { tool: string, tool_input: table? }
----@param session { live: boolean, role: string?, test_command: string?, bash_allow: table? }?
+---@param session { live: boolean, role: string?, test_command: string?, bash_allow: table?, write_allow: table? }?
+---@param ctx { project_root: string?, cwd: string?, realpath: function? }?
 ---@return { permission: "allow"|"deny", reason: string? }
-function M.decide(payload, session)
+function M.decide(payload, session, ctx)
   payload = type(payload) == "table" and payload or {}
   local tool = payload.tool
 
@@ -94,19 +194,25 @@ function M.decide(payload, session)
 
   if tool == "Bash" then
     local tool_input = payload.tool_input or {}
-    if bash.allows(tool_input.command, session.test_command, session.bash_allow) then
+    local verdict = bash.evaluate(tool_input.command, session.test_command, session.bash_allow)
+    if verdict.allow then
       return { permission = "allow" }
     end
-    return { permission = "deny", reason = NAVIGATOR_REASON }
+    return navigator_deny("Bash: " .. (verdict.rule or "not on the read-only shell allowlist"))
   end
 
   local path_field = WRITE_TOOL_PATH_FIELD[tool]
   if path_field then
     local tool_input = payload.tool_input or {}
-    if path_write_allowed(tool_input[path_field], session.write_allow) then
+    local path = tool_input[path_field]
+    if path_write_allowed(path, session.write_allow) then
       return { permission = "allow" }
     end
-    return { permission = "deny", reason = NAVIGATOR_REASON }
+    local allowed, rule = dross_write(path, ctx)
+    if allowed then
+      return { permission = "allow" }
+    end
+    return navigator_deny(tool .. ": " .. rule)
   end
 
   if READ_ALLOW[tool] then
@@ -117,7 +223,7 @@ function M.decide(payload, session)
     return { permission = "allow" }
   end
 
-  return { permission = "deny", reason = NAVIGATOR_REASON }
+  return navigator_deny(("%s is not on the navigator's tool allowlist"):format(tostring(tool)))
 end
 
 return M
