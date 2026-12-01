@@ -1,6 +1,7 @@
 require("tests.busted_setup")
 
-local state = require("codriver.hook.state")
+local MODULE = "codriver.hook.state"
+local state
 
 -- hook.state's filesystem/process boundary (vim.fn.stdpath/mkdir/writefile/
 -- filereadable/readfile/delete/fnamemodify, vim.uv.os_getpid/fs_rename/kill,
@@ -16,6 +17,8 @@ local state = require("codriver.hook.state")
 
 local STATE_ROOT = "/tmp/hook-state-spec"
 local PID = 4242
+local HOME = "/home/hook-state-spec"
+local real_getenv = os.getenv
 
 local function encode_string(s)
   return '"' .. s:gsub('"', '\\"') .. '"'
@@ -53,6 +56,12 @@ local function encode(record)
   if record.review_on_save ~= nil then
     table.insert(parts, ('"review_on_save":%s'):format(tostring(record.review_on_save)))
   end
+  if record.address then
+    table.insert(parts, ('"address":%s'):format(encode_string(record.address)))
+  end
+  if record.project_dir then
+    table.insert(parts, ('"project_dir":%s'):format(encode_string(record.project_dir)))
+  end
   return "{" .. table.concat(parts, ",") .. "}"
 end
 
@@ -70,6 +79,8 @@ local function decode(text)
   record.pid = tonumber(text:match('"pid":(%d+)'))
   record.role = text:match('"role":"([^"]*)"')
   record.test_command = text:match('"test_command":"([^"]*)"')
+  record.address = text:match('"address":"([^"]*)"')
+  record.project_dir = text:match('"project_dir":"([^"]*)"')
 
   local bash_block = text:match('"bash_allow":{(.-)}')
   if bash_block then
@@ -103,9 +114,18 @@ end
 local function set_fs()
   local files = {}
 
+  -- dir() reads the environment through os.getenv, so the fake environment is
+  -- served from there; vim.env is the same table, for the tests to write to.
+  local env = { HOME = HOME }
+  _G.vim.env = env
+  os.getenv = function(name) -- luacheck: ignore 122
+    return env[name]
+  end
   _G.vim.fn = {
+    -- Carries NVIM_APPNAME the way the real stdpath("state") does, so a
+    -- regression from M.dir() back to stdpath shows up as a moved path.
     stdpath = function()
-      return STATE_ROOT
+      return STATE_ROOT .. "/" .. (_G.vim.env.NVIM_APPNAME or "nvim")
     end,
     mkdir = function()
       return 1
@@ -157,9 +177,16 @@ describe("codriver.hook.state", function()
   before_each(function()
     _G.reset_vim_stub()
     files = set_fs()
+    -- A fresh module per test: set_serving()'s dir and the last published
+    -- record are module state, and must not leak from one case into the next.
+    package.loaded[MODULE] = nil
+    state = require(MODULE)
   end)
 
   after_each(function()
+    _G.vim.NIL = nil
+    _G.vim.env = nil
+    os.getenv = real_getenv -- luacheck: ignore 122
     _G.vim.fn = nil
     _G.vim.uv = nil
     _G.vim.json = nil
@@ -213,5 +240,176 @@ describe("codriver.hook.state", function()
 
     assert.is_nil(files[state.path()], "the state file itself must be removed")
     assert.are.equal("hello", files["/some/allowed/path.md"], "clear() must not touch any other file")
+  end)
+
+  describe("the NVIM_APPNAME-independent directory (c-10)", function()
+    it("is $XDG_STATE_HOME/codriver whatever NVIM_APPNAME says", function()
+      _G.vim.env.XDG_STATE_HOME = "/xdg/state"
+      local unset = state.path()
+
+      _G.vim.env.NVIM_APPNAME = "foo"
+      local foo = state.path()
+
+      assert.are.equal("/xdg/state/codriver/4242.json", unset)
+      assert.are.equal(unset, foo, "path() moved with NVIM_APPNAME — it is built from stdpath(\"state\") again")
+      assert.are.equal("/xdg/state/codriver", state.dir())
+    end)
+
+    it("falls back to ~/.local/state when $XDG_STATE_HOME is unset, empty or relative", function()
+      for _, value in ipairs({ false, "", "relative/state" }) do
+        _G.vim.env.XDG_STATE_HOME = value or nil
+        assert.are.equal(HOME .. "/.local/state/codriver", state.dir(), vim.inspect(value))
+      end
+    end)
+  end)
+
+  describe("address and project_dir", function()
+    it("round-trips address and the serving project_dir through publish/read", function()
+      state.set_serving("/code/app")
+      state.publish({ role = "navigator", address = "/tmp/nvim.sock" })
+
+      local record = state.read(state.path())
+
+      assert.are.equal("/tmp/nvim.sock", record.address)
+      assert.are.equal("/code/app", record.project_dir)
+    end)
+
+    it("writes no project_dir while nothing is serving, and reads it back as nil rather than vim.NIL", function()
+      state.publish({ role = "navigator", address = "/tmp/nvim.sock" })
+
+      local record = state.read(state.path())
+
+      assert.is_nil(record.project_dir)
+      assert.are.equal("/tmp/nvim.sock", record.address)
+    end)
+
+    it("normalises an explicit null address/project_dir to nil", function()
+      local null = setmetatable({}, { __name = "vim.NIL" })
+      _G.vim.NIL = null
+      _G.vim.json.decode = function()
+        return { schema = 1, pid = PID, role = "navigator", address = null, project_dir = null }
+      end
+      files[state.path()] = "{}"
+
+      local record = state.read(state.path())
+
+      assert.is_nil(record.address)
+      assert.is_nil(record.project_dir)
+    end)
+
+    it("keeps project_dir on a later role-only publish — the handover republish must not disarm the guard", function()
+      state.publish({ role = "navigator", address = "/tmp/nvim.sock" })
+      state.set_serving("/code/app")
+
+      state.publish({ role = "driver" })
+
+      local record = state.read(state.path())
+      assert.are.equal("driver", record.role)
+      assert.are.equal("/code/app", record.project_dir)
+    end)
+
+    it("clear() resets serving: the next publish() writes no project_dir", function()
+      state.set_serving("/code/app")
+      state.publish({ role = "navigator" })
+
+      state.clear()
+      state.publish({ role = "navigator" })
+
+      assert.is_nil(state.read(state.path()).project_dir)
+    end)
+
+    it("set_serving() republishes the last full record with project_dir added", function()
+      state.publish({
+        role = "navigator",
+        test_command = "mise run test",
+        bash_allow = { heads = { "gh" } },
+        write_allow = { "notes" },
+        address = "/tmp/nvim.sock",
+      })
+
+      state.set_serving("/code/app")
+
+      local record = state.read(state.path())
+      assert.are.equal("navigator", record.role)
+      assert.are.equal("mise run test", record.test_command)
+      assert.are.same({ heads = { "gh" } }, record.bash_allow)
+      assert.are.same({ "notes" }, record.write_allow)
+      assert.are.equal("/tmp/nvim.sock", record.address)
+      assert.are.equal("/code/app", record.project_dir)
+    end)
+
+    it("set_serving() before any publish() writes nothing", function()
+      state.set_serving("/code/app")
+
+      assert.is_nil(files[state.path()])
+    end)
+
+    it("set_serving(nil) republishes without project_dir", function()
+      state.publish({ role = "navigator" })
+      state.set_serving("/code/app")
+
+      state.set_serving(nil)
+
+      assert.is_nil(state.read(state.path()).project_dir)
+      assert.are.equal("navigator", state.read(state.path()).role)
+    end)
+  end)
+
+  describe("probe()", function()
+    it("still reports a schema-1 record with no address/project_dir live with its role", function()
+      files[state.path()] = '{"schema":1,"pid":4242,"role":"navigator"}'
+      local calls = 0
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() }, {
+        connectable = function()
+          calls = calls + 1
+          return false
+        end,
+      })
+
+      assert.is_true(live.live)
+      assert.are.equal("navigator", live.role)
+      assert.are.equal(0, calls, "a record with no address has nothing to connect to")
+    end)
+
+    it("reports live=false for a live-pid record whose address refuses a connection (c-9)", function()
+      state.publish({ role = "navigator", address = "/tmp/dead.sock" })
+      local asked
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() }, {
+        connectable = function(address)
+          asked = address
+          return false
+        end,
+      })
+
+      assert.is_false(live.live)
+      assert.are.equal("/tmp/dead.sock", asked)
+    end)
+
+    it("reports live with the role, address and project_dir when the address accepts", function()
+      state.set_serving("/code/app")
+      state.publish({ role = "navigator", address = "/tmp/live.sock" })
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() }, {
+        connectable = function()
+          return true
+        end,
+      })
+
+      assert.is_true(live.live)
+      assert.are.equal("navigator", live.role)
+      assert.are.equal("/tmp/live.sock", live.address)
+      assert.are.equal("/code/app", live.project_dir)
+    end)
+
+    it("with no connect check given, does not judge the address at all — the linked path is unchanged", function()
+      state.publish({ role = "navigator", address = "/tmp/dead.sock" })
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() })
+
+      assert.is_true(live.live)
+      assert.are.equal("navigator", live.role)
+    end)
   end)
 end)

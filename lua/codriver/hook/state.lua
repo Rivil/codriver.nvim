@@ -1,11 +1,48 @@
 local M = {}
 
 local SCHEMA = 1
-function M.path()
-  return ("%s/codriver/%d.json"):format(vim.fn.stdpath("state"), vim.uv.os_getpid())
+M.SCHEMA = SCHEMA
+
+-- The fields a caller hands publish(). `schema`, `pid` and `project_dir` are
+-- this module's to write, never the caller's.
+local FIELDS = { "role", "test_command", "bash_allow", "write_allow", "review_on_save", "address" }
+
+-- The project directory the running :CodriverStart session armed, or nil while
+-- no session is serving. Module state rather than a publish() argument so every
+-- republish — the role flip on handover above all — carries it without each
+-- caller having to remember it (c-1).
+local serving = nil
+
+-- The last record publish() was handed, so set_serving() can republish it in
+-- full. Deliberately kept across clear(): a session restarted after :CodriverStop
+-- republishes the in-memory role rather than waiting for the next role change.
+local last = nil
+
+---The directory every codriver Neovim publishes its record into, and the one
+---the hook scans. Built from $XDG_STATE_HOME (or ~/.local/state) rather than
+---stdpath("state"), which carries NVIM_APPNAME: a codriver Neovim run under
+---any NVIM_APPNAME must land where a hook running without one looks (c-10).
+---A relative $XDG_STATE_HOME is ignored, as the XDG spec requires — honouring
+---it would put the record wherever the process happens to stand, possibly
+---inside the working tree.
+---
+---Read through os.getenv rather than vim.env: inside Neovim a `vim.env.X = …`
+---assignment reaches the process environment os.getenv reads, and outside it
+---(busted's bare LuaJIT) os.getenv is the only one there is.
+---@return string
+function M.dir()
+  local base = os.getenv("XDG_STATE_HOME")
+  if type(base) ~= "string" or base:sub(1, 1) ~= "/" then
+    base = (os.getenv("HOME") or vim.uv.os_homedir()) .. "/.local/state"
+  end
+  return base .. "/codriver"
 end
 
-function M.publish(record)
+function M.path()
+  return ("%s/%d.json"):format(M.dir(), vim.uv.os_getpid())
+end
+
+local function write(record)
   local target = M.path()
   vim.fn.mkdir(vim.fn.fnamemodify(target, ":h"), "p", tonumber("700", 8))
 
@@ -19,10 +56,32 @@ function M.publish(record)
       bash_allow = record.bash_allow,
       write_allow = record.write_allow,
       review_on_save = record.review_on_save,
+      address = record.address,
+      project_dir = serving,
     }),
   }, tmp)
 
   assert(vim.uv.fs_rename(tmp, target))
+end
+
+function M.publish(record)
+  local copy = {}
+  for _, field in ipairs(FIELDS) do
+    copy[field] = record[field]
+  end
+  last = copy
+  write(copy)
+end
+
+---Record the project directory this Neovim's codriver session serves (nil when
+---it stops serving) and republish the last record with it, so the on-disk
+---record never carries a project_dir from a session that is not running.
+---@param dir string|nil
+function M.set_serving(dir)
+  serving = dir
+  if last then
+    write(last)
+  end
 end
 
 function M.read(path)
@@ -35,22 +94,64 @@ function M.read(path)
     return nil, "corrupt"
   end
 
-  if decoded.test_command == vim.NIL then
-    decoded.test_command = nil
-  end
-  if decoded.bash_allow == vim.NIL then
-    decoded.bash_allow = nil
-  end
-  if decoded.write_allow == vim.NIL then
-    decoded.write_allow = nil
-  end
-  if decoded.review_on_save == vim.NIL then
-    decoded.review_on_save = nil
+  for _, field in ipairs({ "test_command", "bash_allow", "write_allow", "review_on_save", "address", "project_dir" }) do
+    if decoded[field] == vim.NIL then
+      decoded[field] = nil
+    end
   end
   return decoded
 end
 
-function M.probe(env)
+---Every `<pid>.json` record in dir(), live or not, each as
+---`{ path, pid_from_name, record|nil, err|nil }`. Anything else in the
+---directory (a `<pid>.json.tmp` mid-publish, `notes.json`) is skipped, and a
+---record that cannot be read or parsed comes back with `record = nil` beside
+---the valid ones rather than raising. Liveness is the caller's question.
+---
+---Only a missing directory is an empty list: no codriver Neovim has ever
+---published here. Any other failure to list it (permission denied, not a
+---directory) raises, so the caller decides what an unscannable state dir means
+---rather than mistaking it for "no sessions".
+---@return table[]
+function M.scan()
+  local dir = M.dir()
+  local handle, err, code = vim.uv.fs_scandir(dir)
+  if not handle then
+    if code == "ENOENT" then
+      return {}
+    end
+    error(("codriver: cannot scan %s: %s"):format(dir, tostring(err)))
+  end
+
+  local entries = {}
+  while true do
+    local name = vim.uv.fs_scandir_next(handle)
+    if not name then
+      break
+    end
+
+    local pid = name:match("^(%d+)%.json$")
+    if pid then
+      local path = dir .. "/" .. name
+      local ok, record, err = pcall(M.read, path)
+      -- The directory listing just named this file, so "missing" from read()
+      -- means it exists but cannot be read (mode 000, say), or was removed
+      -- in between — either way, not a record anyone can match.
+      if not ok or err == "missing" then
+        record, err = nil, "unreadable"
+      end
+      entries[#entries + 1] = { path = path, pid_from_name = tonumber(pid), record = record, err = err }
+    end
+  end
+  return entries
+end
+
+---@param env table|nil carries CODRIVER_STATE_FILE
+---@param deps table|nil `connectable(address) -> boolean`: when given, a record
+---whose address refuses a connection is no session, so a crashed Neovim whose
+---pid has been reused cannot keep a linked session alive (c-9). A record with
+---no address (written before addresses were published) skips the check.
+function M.probe(env, deps)
   local path = env and env.CODRIVER_STATE_FILE
   if type(path) ~= "string" or path == "" then
     return { live = false }
@@ -66,6 +167,13 @@ function M.probe(env)
     return { live = true }
   end
 
+  local connectable = deps and deps.connectable
+  if connectable and type(record.address) == "string" and record.address ~= "" then
+    if not connectable(record.address) then
+      return { live = false }
+    end
+  end
+
   return {
     live = true,
     role = record.role,
@@ -73,10 +181,13 @@ function M.probe(env)
     bash_allow = record.bash_allow,
     write_allow = record.write_allow,
     review_on_save = record.review_on_save,
+    address = record.address,
+    project_dir = record.project_dir,
   }
 end
 
 function M.clear()
+  serving = nil
   vim.fn.delete(M.path())
 end
 
