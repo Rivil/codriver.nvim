@@ -79,6 +79,7 @@ local warned_cwd_scope = false
 ---Called on every `ensure_server()`, including when a session is already
 ---running — that is the one call every `:Codriver*` preflight goes through,
 ---so it is the one place arming can be guaranteed.
+---@return string dir The directory the hooks were registered in.
 local function arm()
   local config = (vendor().state or {}).config or {}
   local term_cfg = config.terminal or {}
@@ -92,13 +93,15 @@ local function arm()
     )
   end
 
-  local settings_path = vim.fn.getcwd() .. "/.claude/settings.local.json"
+  local dir = vim.fn.getcwd()
+  local settings_path = dir .. "/.claude/settings.local.json"
   claude_settings().install(settings_path, hook_command())
   -- A separate install() call, not a single merged write: install() is what
   -- keeps this atomic (read-merge-write), and merge()'s hook_event param
   -- (t-7) means this second pass only ever touches hooks.Stop, leaving the
   -- hooks.PreToolUse entry the call above just wrote untouched.
   claude_settings().install(settings_path, review_hook_command(), "Stop")
+  return dir
 end
 
 ---Test-only: forget whether the cwd-scope warning already fired. "Once" means
@@ -130,12 +133,17 @@ function M.ensure_server()
   local claudecode = vendor()
   local state = claudecode.state or {}
 
-  arm()
+  local dir = arm()
 
   if state.server then
     -- Not an error. Asking for a session you already have should tell you
     -- where it is, not fail (c-1) — and the vendored start() would answer
     -- `false, "Already running"`, which every caller would have to special-case.
+    --
+    -- Nor a new project directory: arm() above just re-registered the hooks
+    -- in whatever the cwd is now, but the session's project stays the one it
+    -- started in — the record moving with every :cd would hand an unlinked
+    -- Claude's enforcement to wherever the editor happened to wander.
     return { started = false, already_running = true, port = state.port }
   end
 
@@ -146,6 +154,12 @@ function M.ensure_server()
   if not ok then
     return { started = false, already_running = false, error = tostring(result) }
   end
+
+  -- Only here, on the stopped->started transition: the record names a project
+  -- directory exactly while a session is serving it (liveness_means_session_running).
+  -- set_serving() republishes the last full record, which is also what restores
+  -- it — in-memory role and all — after a :CodriverStop deleted it.
+  hook_state().set_serving(dir)
 
   return {
     started = true,
@@ -209,7 +223,9 @@ function M.stop()
   -- The settings registration deliberately survives — settings_delivery's
   -- accepted cost, inert without a state file. Clearing the state file itself
   -- is what disarms: no_session_behaviour means a plain `claude` run in this
-  -- repo must not still be refused now that Neovim is not behind it.
+  -- repo must not still be refused now that Neovim is not behind it. clear()
+  -- also forgets the served project directory, so nothing republished before
+  -- the next start can carry one.
   hook_state().clear()
 
   -- Deliberately not checked against the lockfile. The vendored stop() warns
