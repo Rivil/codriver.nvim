@@ -55,6 +55,9 @@ vim.api.nvim_create_autocmd("VimLeavePre", { callback = unplant })
 local function run_runner(env)
   local merged = vim.tbl_extend("force", {
     HOME = harness.real_home,
+    -- mise's trust store lives under $XDG_STATE_HOME, which setup() has pointed
+    -- into the sandbox; the nested mise needs the real one or it refuses to run.
+    XDG_STATE_HOME = harness.real_xdg_state_home or (harness.real_home .. "/.local/state"),
     CLAUDE_CONFIG_DIR = "",
     CODRIVER_SELFCHECK = "1",
   }, env or {})
@@ -165,4 +168,80 @@ harness.expect_eq(
   "the pre-rename vendor_smoke.lua path must be gone, not left behind as a second copy"
 )
 
-harness.ok("runner discovery, process isolation, fail-fast and fatal assertions all hold")
+-- 6. Hook subprocesses are hermetic --------------------------------------------
+--
+-- A child check is started with codriver session env and a real-looking
+-- $XDG_STATE_HOME exported, as it would be from inside a codriver-launched
+-- Claude. Its harness.run_hook is pointed at a stand-in hook script that
+-- reports the environment it was started with.
+
+local env_out = tmp .. "/hook_env.json"
+local hook_out = tmp .. "/hook_env.json.hook"
+local REAL_LOOKING_STATE = harness.real_home .. "/.local/state"
+
+harness.write(
+  tmp .. "/hermetic_child.lua",
+  ([[
+local harness = dofile(%q).setup()
+local fake = vim.fn.tempname()
+harness.write(fake .. "/scripts/codriver-hook.lua", table.concat({
+  "local f = assert(io.open(os.getenv('CODRIVER_SELFCHECK_HOOK_OUT'), 'w'))",
+  "f:write(vim.json.encode({",
+  "  CLAUDE_PROJECT_DIR = os.getenv('CLAUDE_PROJECT_DIR') or '<unset>',",
+  "  CODRIVER_STATE_FILE = os.getenv('CODRIVER_STATE_FILE') or '<unset>',",
+  "  CODRIVER_NVIM_ADDRESS = os.getenv('CODRIVER_NVIM_ADDRESS') or '<unset>',",
+  "  XDG_STATE_HOME = os.getenv('XDG_STATE_HOME') or '<unset>',",
+  "}))",
+  "f:close()",
+}, "\n"))
+harness.repo_root = fake
+local hook = harness.run_hook({})
+local f = assert(io.open(%q, "w"))
+f:write(vim.json.encode({
+  code = hook.code,
+  sandbox_root = harness.sandbox_root,
+  real_xdg_state_home = harness.real_xdg_state_home or "<unset>",
+}))
+f:close()
+harness.ok("reported")
+]]):format(harness_path, env_out)
+)
+
+local hermetic = harness.run({ vim.v.progpath, "--clean", "--headless", "-l", tmp .. "/hermetic_child.lua" }, {
+  env = {
+    CLAUDE_PROJECT_DIR = "/tmp/selfcheck-leaked-project",
+    CODRIVER_STATE_FILE = "/tmp/selfcheck-leaked-state.json",
+    CODRIVER_NVIM_ADDRESS = "/tmp/selfcheck-leaked.sock",
+    XDG_STATE_HOME = REAL_LOOKING_STATE,
+    CODRIVER_SELFCHECK_HOOK_OUT = hook_out,
+  },
+})
+harness.expect_eq(hermetic.code, 0, "the hermetic child failed:\n" .. tostring(hermetic.stderr))
+
+local child = vim.json.decode(table.concat(vim.fn.readfile(env_out), "\n"))
+local seen = vim.json.decode(table.concat(vim.fn.readfile(hook_out), "\n"))
+harness.expect_eq(child.code, 0, "the stand-in hook did not run cleanly under run_hook")
+
+for _, name in ipairs({ "CLAUDE_PROJECT_DIR", "CODRIVER_STATE_FILE", "CODRIVER_NVIM_ADDRESS" }) do
+  harness.expect_eq(
+    seen[name],
+    "<unset>",
+    name .. " leaked from the parent env into a run_hook subprocess — the hook would be linked to a live session"
+  )
+end
+
+local child_root = vim.fn.resolve(child.sandbox_root)
+local child_state = vim.fn.resolve(seen.XDG_STATE_HOME)
+harness.expect(
+  child_state:sub(1, #child_root + 1) == child_root .. "/",
+  "the run_hook subprocess's XDG_STATE_HOME is %s, outside the child's sandbox %s — the parent's real one leaked",
+  seen.XDG_STATE_HOME,
+  child.sandbox_root
+)
+harness.expect_eq(
+  child.real_xdg_state_home,
+  REAL_LOOKING_STATE,
+  "harness.real_xdg_state_home must be the value the process started with, captured before setup() redirects it"
+)
+
+harness.ok("runner discovery, process isolation, fail-fast, fatal assertions and hermetic hook env all hold")

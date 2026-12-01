@@ -39,6 +39,17 @@ M.repo_root = vim.fn.fnamemodify(script, ":p:h:h:h")
 ---this back explicitly, or they resolve their config out of an empty sandbox.
 M.real_home = vim.env.HOME
 
+---The real $XDG_STATE_HOME (nil when unset), captured before `setup()` points
+---it into the sandbox. mise keeps its trust store under it, so a nested `mise`
+---invocation has to be handed this back — the same reason as `real_home`.
+M.real_xdg_state_home = vim.env.XDG_STATE_HOME
+
+-- Inherited codriver session env that would link every hook subprocess to
+-- whatever session the developer's own Claude is running under — a check run
+-- from inside a codriver-launched Claude would otherwise be decided by that
+-- live record instead of the one the check set up.
+local SESSION_ENV = { "CLAUDE_PROJECT_DIR", "CODRIVER_STATE_FILE", "CODRIVER_NVIM_ADDRESS" }
+
 ---Name of the running check, for failure messages.
 M.name = vim.fn.fnamemodify((_G.arg and _G.arg[0]) or script, ":t")
 
@@ -240,6 +251,19 @@ function M.sandbox()
   if #existing > 0 then
     M.fail("lock dir %s is not empty before anything started: %s", M.lock_dir, table.concat(existing, ", "))
   end
+
+  -- Cleared in this process, so nothing spawned from it (run_hook above all)
+  -- inherits them; a check that wants one passes it explicitly.
+  for _, name in ipairs(SESSION_ENV) do
+    vim.env[name] = nil
+  end
+
+  -- Session records are scanned out of $XDG_STATE_HOME/codriver, so a check
+  -- left on the real one would see — and be enforced by — the developer's live
+  -- codriver Neovims, and could publish into the directory they scan.
+  local state_home = M.sandbox_root .. "/state"
+  vim.fn.mkdir(state_home, "p", tonumber("700", 8))
+  vim.env.XDG_STATE_HOME = state_home
 
   return M
 end
