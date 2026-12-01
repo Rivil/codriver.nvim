@@ -68,6 +68,88 @@
           "what": "warns in Neovim once per unlinked Claude session_id that it is held to the current role"
         }
       ]
+    },
+    "t-5": {
+      "files": [
+        "tests/nvim/harness.lua",
+        "tests/nvim/harness_selfcheck_check.lua",
+        "tests/nvim/hook_entrypoint_check.lua"
+      ],
+      "commit": "617b286",
+      "completed_at": "2026-12-01T08:19:07.940518Z",
+      "landmarks": [
+        {
+          "feature": "headless test harness",
+          "symbol": "harness.sandbox",
+          "loc": "tests/nvim/harness.lua:209",
+          "what": "strips inherited codriver session env and sandboxes XDG_STATE_HOME so hook subprocesses never see the developer's live sessions"
+        }
+      ]
+    },
+    "t-6": {
+      "files": [
+        "lua/codriver/init.lua",
+        "lua/codriver/session.lua",
+        "tests/nvim/session_record_check.lua",
+        "tests/codriver/session_spec.lua"
+      ],
+      "commit": "916ff3f",
+      "completed_at": "2026-12-01T08:22:46.00303Z",
+      "landmarks": [
+        {
+          "feature": "unlinked session guard",
+          "symbol": "session.ensure_server",
+          "loc": "lua/codriver/session.lua:162",
+          "what": "publishes the armed project_dir into this Neovim's record only when its codriver server goes from stopped to started"
+        }
+      ]
+    },
+    "t-7": {
+      "files": [
+        "scripts/codriver-hook.lua",
+        "tests/nvim/unlinked_guard_check.lua"
+      ],
+      "commit": "0a05b69",
+      "completed_at": "2026-12-01T08:30:37.983852Z",
+      "landmarks": [
+        {
+          "feature": "unlinked session guard",
+          "symbol": "codriver-hook unlinked path",
+          "loc": "scripts/codriver-hook.lua:214",
+          "what": "holds a Claude with no live linked session to every live codriver session whose project contains it, allowing only when none matches"
+        }
+      ]
+    },
+    "t-8": {
+      "files": [
+        "scripts/codriver-hook.lua",
+        "tests/nvim/unlinked_notify_check.lua"
+      ],
+      "commit": "8d63a12",
+      "completed_at": "2026-12-01T08:33:38.53095Z",
+      "landmarks": [
+        {
+          "feature": "unlinked session guard",
+          "symbol": "notify_unlinked",
+          "loc": "scripts/codriver-hook.lua:139",
+          "what": "announces an unlinked Claude to every matched codriver Neovim over RPC, once per Claude session, without touching the decision"
+        }
+      ]
+    },
+    "t-9": {
+      "files": [
+        "tests/nvim/unlinked_e2e_check.lua"
+      ],
+      "commit": "2579a76",
+      "completed_at": "2026-12-01T08:35:08.769229Z",
+      "landmarks": [
+        {
+          "feature": "unlinked session guard",
+          "symbol": "unlinked_e2e_check",
+          "loc": "tests/nvim/unlinked_e2e_check.lua:1",
+          "what": "proves the record a real codriver session publishes is the one the hook enforces an unlinked Claude by, across role flips, :cd and stop"
+        }
+      ]
     }
   },
   "reviews": {
@@ -206,6 +288,173 @@
           "severity": "NOTE",
           "criterion": "c-3",
           "text": "A real session_id equal to the literal \"unknown\" shares the fallback key with missing or invalid ids, so only one of them gets a notification; negligible in practice",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-5": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "/Users/rivil/Development/codriver/tests/nvim/hook_entrypoint_check.lua:18-26 now has a comment block that no longer sits on any statement, followed by a STATE_HOME redirect that setup() already does (same sandbox_root/state path); harmless but redundant. The same leftover redirect appears in the other *_check.lua files.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "In the hermetic selfcheck child, the parent's CLAUDE_CONFIG_DIR is passed down, so the child's sandbox_root (and its state dir) is the parent's claude config dir rather than a fresh tempname; the assertions still hold because both resolve under the temp root.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-6": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "After stop(), a role change still runs publish_role and writes the state file again (address present, project_dir nil, because clear() reset the served directory). The unlinked guard ignores a record with no project_dir, so this does not break liveness_means_session_running. The behaviour was already there before this diff.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The session_spec restart test switches to a new cwd before restarting, which proves set_serving gets the re-armed directory rather than a remembered one. The nvim check switches back to PROJECT before its restart, so it checks that the record comes back, not which directory it names.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-7": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-4",
+          "text": "scripts/codriver-hook.lua:113-116 pid_alive: pcall(vim.uv.kill, pid, 0) swallows any raise and quietly returns false (session treated as dead, guard fails open for it) with no adjacent comment stating why; add the reason (deliberate fail-open, consistent with the scan/match policy at :201-204) or surface the error",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "scripts/codriver-hook.lua:107 connectable: pcall(vim.fn.chanclose, chan) discards the close error; the function doc ('closed again at once — a liveness check, not a call') only implies why that is harmless — state it explicitly",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "tests/nvim/unlinked_guard_check.lua clear_records: pcall(vim.uv.fs_chmod, ...) result is discarded and vim.fn.delete's return is unchecked, so a record that fails to clear silently leaks into later scenarios",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "unlinked denies no longer call notify(); only the linked path notifies. The task record does not claim unlinked notification, so this is recorded, not judged",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "free_port() binds, reads and closes a port before nvim --listen claims it, a small TOCTOU race that spawn_nvim's readiness assertion would at least surface loudly",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "every test_contract line has a scenario that fails if the behaviour regresses, including tcp vs pipe connect, the reused-pid crashed linked driver and the forced raises via package.preload wrappers rather than an env switch (no_opt_out respected)",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "scripts/codriver-hook.lua:181-185: when io.read itself raises inside a live linked session, the hook now turns that into an empty payload instead of the old INDETERMINATE deny. A linked driver therefore allows the call. The header comment (lines 15-18) still says every internal failure inside a live session becomes the deny document. Invalid JSON behaves the same as before; only a read that raises changed.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "scripts/codriver-hook.lua:133-142: a state.probe that raises now falls through to the unlinked guard instead of allowing. That is stricter than before and matches the c-6 fall-through intent.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-5",
+          "text": "c-5 order-independence is driven end to end with only one record order (navigator A, driver B). The any-deny loop in decision.decide_unlinked is what guarantees order-independence, and that function is outside this diff.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/unlinked_guard_check.lua:366-374: dead_pid() counts an EPERM result from kill(pid, 0) as dead. That only matters if a pid in 900000-999999 belongs to another user, which is unlikely given the range it searches.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-8": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-3",
+          "text": "The 'no error raised there' half of the older-receiver contract cannot be observed directly, since a failed nvim_exec_lua from rpcnotify leaves no trace. The test checks it indirectly: a callable non-function unlinked would set reached=true if the type(n.unlinked)=='function' guard were weakened. That is a reasonable stand-in.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "notify_unlinked (scripts/codriver-hook.lua:139-147) leaves each channel open and depends on os.exit right after rpcnotify to deliver and tear down. The existing refused() path works the same way, and test 1 shows delivery works end to end.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The harness clears CODRIVER_NVIM_ADDRESS, so the zero 'was blocked on' assertion only catches a refused() sent to the matched session's address, not one sent through the env-addressed notify(). That is the regression worth guarding here.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-9": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-1",
+          "text": "expect_deny counts any non-empty JSON stdout as a deny and never checks that hookSpecificOutput.permissionDecision == \"deny\". In practice that is still tight, because UNLINKED_NOTE is only added on the deny path (decision.lua:253) and the test requires it in the reason.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The two ensure_server() calls write hook settings into the sandbox's project/ and elsewhere/ directories, which the harness creates under a temp directory. The repo root's .claude/settings.local.json is never touched, because the test changes into project/ before anything sets up the hooks.",
           "resolution": "non-blocking, left"
         }
       ]
