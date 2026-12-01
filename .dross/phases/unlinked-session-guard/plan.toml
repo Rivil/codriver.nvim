@@ -11,7 +11,7 @@ task_seq = 0
   description = "Records live under an NVIM_APPNAME-independent dir ($XDG_STATE_HOME or ~/.local/state, then /codriver) (c-10).\npublish() writes `address` always and `project_dir` only while set_serving(dir) holds a dir; every publish re-applies it, clear() resets it.\nNew scan() lists <dir>/<pid>.json as { pid_from_name, record|nil, err }. SCHEMA stays 1.\n"
   covers = ["c-8", "c-10"]
   test_contract = ["path() and scan()'s directory are identical with NVIM_APPNAME unset and set to \"foo\"; a regression to stdpath(\"state\") fails this", "a file containing `{not json` yields record=nil, err=\"corrupt\", and scan() still returns the valid records beside it", "a mode-000 record (real fs, hook_state_check) yields record=nil instead of raising", "`<pid>.json.tmp` and `notes.json` are never returned by scan()", "a missing state dir makes scan() return {} instead of raising", "publish({role, address}) with set_serving(dir) round-trips address and project_dir; with serving unset, project_dir reads back nil, not vim.NIL", "set_serving(dir) then a role-only publish() (the handover republish) still writes project_dir — if it drops it, the guard disarms after the first :CodriverHandover", "clear() resets serving: the next publish() writes no project_dir", "a schema-1 record with no address/project_dir still probes live with its role via probe(); the linked path is unchanged", "set_serving(dir) republishes the last full record — role, test_command, bash_allow, write_allow and address all survive, with project_dir added; a partial republish fails this", "probe() of a live-pid record whose address refuses a connection (injected connect check) reports live=false, so a reused pid cannot keep a crashed linked session alive"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-2"
@@ -21,7 +21,7 @@ task_seq = 0
   description = "Pure module (no vim.*). contains(nvim_dir, claude_dir, realpath) resolves both via decision.resolve_path and matches on a segment boundary.\nmatch(entries, claude_dir, deps) returns every valid, live, containing entry as probe-shaped sessions; deps = { realpath, pid_alive, connectable }.\nField names (address, project_dir, role, schema, pid) as written by t-1.\n"
   covers = ["c-4", "c-5", "c-7", "c-8", "c-9"]
   test_contract = ["contains(\"/code/app\",\"/code/app-old\") is false; (\"/code/app\",\"/code/app/sub\") and (\"/code/app\",\"/code/app\") are true; (\"/code/app/sub\",\"/code/app\") is false", "contains(\"/\", \"/anything\") is true — a bare prefix..\"/\" check yields \"//\" and fails this", "a trailing slash on either side does not change the result", "an injected realpath /tmp -> /private/tmp makes (\"/private/tmp/x\",\"/tmp/x/y\") and the reverse true", "a realpath returning false (dangling symlink) on either side leaves the entry unmatched", "record=nil, project_dir missing / \"\" / non-string, address missing, schema ~= 1, or record.pid ~= pid_from_name: never in match() output (c-8)", "pid_alive=true but connectable=false: excluded (c-9); pid_alive=false: excluded and connectable never called (c-4)", "connectable is never called for an entry whose project_dir does not contain claude_dir", "a matched record with role \"banana\" is returned (not filtered as corrupt), so t-3 can deny it as indeterminate", "two live containing entries (driver + navigator): both returned, order-independent (c-5)", "claude_dir nil/\"\"/unresolvable and match({}, ...) both return {}"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-3"
@@ -31,7 +31,7 @@ task_seq = 0
   description = "decision.decide_unlinked(payload, sessions, ctx): {} -> allow; else run decide() per session and deny if ANY denies.\nreason = that deny's role reason + exported decision.UNLINKED_NOTE (\"not linked to the live codriver session\" + \":CodriverStart\"). decide() itself is unchanged.\nRead the session-table fixtures at the top of hook_decision_spec.lua before adding cases.\n"
   covers = ["c-1", "c-2", "c-5", "c-6", "c-8"]
   test_contract = ["parity table: for Edit, Write, MultiEdit, NotebookEdit, Bash \"rm x\", Bash \"git status\", Bash <test_command>, Read, an unknown tool, a .dross/ write and a write_allow path, decide_unlinked(p,{rec}).permission == decide(p,rec).permission for both roles (unlinked_role)", "{driver,navigator} and {navigator,driver} both deny Edit — order cannot flip c-5", "two navigators whose bash_allow differ deny a command only one allows (any-deny, not first-match)", "a matched record with role \"banana\" denies with the indeterminate reason AND UNLINKED_NOTE (c-8, c-2)", "every deny from decide_unlinked contains UNLINKED_NOTE and the role reason", "sessions={} allows with no reason (c-4)", "no reason from plain decide() ever contains UNLINKED_NOTE (c-6 message isolation)"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-4"
@@ -41,7 +41,7 @@ task_seq = 0
   description = "notify.unlinked(payload) shows one WARN per session_id for the life of the instance, no time window. Payload is untrusted RPC data.\n"
   covers = ["c-3"]
   test_contract = ["three unlinked({session_id=\"A\"}) calls produce exactly one vim.notify at WARN; session \"B\" produces a second", "injected clock advanced 10 minutes, same id: still one notify (refused()'s 1s window must not be reused)", "session_id nil, session_id {} and a non-table payload: one notify total under a shared \"unknown\" key, no error raised", "a session_id containing \"\\n\" produces a single-line message", "the message contains \"not linked\" and \":CodriverStart\"", "_reset() clears the unlinked seen-set as well as refused()'s state"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-5"
