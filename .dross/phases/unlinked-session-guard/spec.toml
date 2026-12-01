@@ -27,7 +27,7 @@ new = ["notes.json"]
 
 [[criteria]]
   id = "c-6"
-  text = "A linked Claude whose own session is live (CODRIVER_STATE_FILE set and its Neovim alive) is decided exactly as today, from its own session's record only — another live Neovim's role never overrides it, and it never gets the unlinked message. A CODRIVER_STATE_FILE that is set but names a dead or missing session counts as unlinked."
+  text = "A linked Claude whose own session is live (CODRIVER_STATE_FILE set and its Neovim alive) is decided exactly as today, from its own session's record only — another live Neovim's role never overrides it, and it never gets the unlinked message. A CODRIVER_STATE_FILE that is set but whose Neovim is gone (pid dead, or pid reused and its address refusing a connection) counts as unlinked; a live Neovim whose record was deleted (after :CodriverStop) keeps today's indeterminate deny."
 
 [[criteria]]
   id = "c-7"

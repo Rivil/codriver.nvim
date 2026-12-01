@@ -1,0 +1,33 @@
+# Plan Review — unlinked-session-guard
+
+Reviewed: 2026-11-30
+Plan: 9 tasks across 3 waves
+
+## BLOCKING
+- [criterion-conflict c-1] t-6 says `session.ensure_server()` calls `set_serving(<dir arm() installed the hook in>)` on `started` **and** `already_running`. `arm()` installs against `vim.fn.getcwd()` on every call (session.lua:95), and `ensure_server()` is the preflight for every terminal-opening `:Codriver*` command (`with_server`, init.lua:233). So `:cd /elsewhere` followed by `:Codriver` re-points `project_dir` to `/elsewhere` mid-session. That breaks c-1's "fixed for the session" and silently disarms the guard for unlinked Claudes in the original project, which is the fail-open this milestone exists to close. The contracts miss it: t-6's ":cd to another dir while running leaves project_dir unchanged" and t-9's ":cd to an unrelated dir after start" both `:cd` without a second `ensure_server()`, and t-6's "already_running does (idempotent)" only holds when cwd hasn't changed.
+  Suggestion: State in t-6 that `already_running` must not overwrite an existing serving dir: set it only on `started`, or only when it is unset. Add a t-6 contract item: start in P, `:cd` Q, call `ensure_server()` again, record's project_dir is still P.
+- [prose-gates] t-6 says "Before keying on it, confirm vendor().state.server is nil after a successful vendored stop()." That is a gate written in prose, and t-6 has no `preconditions` entry, so the executor can skip it.
+  Suggestion: Encode it, e.g. `dross task edit unlinked-session-guard t-6 --precondition '{run = "nvim --clean --headless -l <probe that starts, stops and asserts state.server == nil>"}'`, or make it an explicit t-6 test_contract item ("after a successful stop(), vendor().state.server is nil") so the restart-republish test fails if it doesn't hold.
+- [prose-gates] t-7 says "First grep tests/nvim/*_check.lua for run_hook calls with empty/absent CODRIVER_STATE_FILE and confirm none can see a record carrying project_dir." That is a gate that must hold before the task starts, with no precondition. It matters: once t-6 lands, any existing check that calls `ensure_server()`/`start()` in-process and then runs the hook without CODRIVER_STATE_FILE starts getting denies (session_lifecycle_check.lua and enforcement_launch_check.lua are the likely candidates).
+  Suggestion: Encode it as a precondition (`{run = "grep -l ... tests/nvim/*_check.lua | wc -l", max = N}` with the audited N), or name the affected checks in t-7's `files` and give each a contract line.
+
+## FLAG
+- [test-contract c-6] c-6 says a CODRIVER_STATE_FILE that "names a dead or missing session counts as unlinked". `state.probe()` derives liveness from the pid in the filename, so a deleted record whose owning Neovim is still alive (the normal state after `:CodriverStop`) probes as `{live = true}`. t-7 routes that to today's linked indeterminate deny, which enforcement_liveness_check.lua §3a pins. That may well be the intended reading, but t-7's contract item "CODRIVER_STATE_FILE set to a nonexistent path" doesn't say whether the filename's pid is live. If it isn't, the test passes trivially and never makes the call.
+  Suggestion: Have t-7 state which side "record deleted, pid alive" lands on, and make the nonexistent-path contract item name its pid (non-numeric/dead vs. this process's live pid).
+- [test-contract] t-7 describes two behaviours that no contract item checks: (a) "a raise inside scan/match allows", a deliberate fail-open, and the only path in the guard that allows despite a live matching navigator; (b) "no process-cwd fallback" when CLAUDE_PROJECT_DIR and payload cwd are both absent. Only the post-match raise→deny path is tested.
+  Suggestion: Add contract items: scan()/match() forced to raise gives empty stdout and exit 0; both dir sources absent with a live containing navigator record and the hook's process cwd inside P gives allow (proves no cwd fallback).
+- [test-contract] t-8's version-skew guard ("a no-op if the loaded notify module lacks unlinked()") has no contract item, and it runs as remote Lua inside the user's Neovim, where a bad guard surfaces as an error in that editor, not in the hook.
+  Suggestion: Add an item: a matched Neovim whose `codriver.hook.notify` has no `unlinked` gets no error and no notification, and the hook's decision is unchanged.
+- [wave-order] t-9 says to "switch to t-8's async runner" if `:wait()` stalls, but t-9 doesn't depend on t-8 and both are wave 3. If t-8 keeps its runner local to unlinked_notify_check.lua, t-9 has nothing to switch to.
+  Suggestion: Point t-9 at enforcement_notify_check.lua's vim.system + vim.wait runner, which t-8 itself cites, rather than at t-8.
+
+## NOTE
+- [coverage] All ten criteria are covered (c-1 by t-3/t-6/t-7/t-9, c-3 by t-4/t-8, c-10 by t-1/t-7, etc.). t-5 covers none. It is test-harness hermeticity that t-6 and t-7 justifiably depend on, so `dross-verify` will map no criterion to it.
+- [granularity] t-7 is two files but carries 9 criteria and 14 contract items, spawning real `nvim --listen` processes, kill -9 plus pid reuse, symlinks and NVIM_APPNAME. It's cohesive (one routing change plus its integration check), but it will be the longest red stretch in the phase.
+- [forbidden-actions] No conflicts. No task touches lua/codriver/vendor/ (r-02); t-6 only reads `vendor().state.server`. No task runs `dross project set` (r-01). runtime.mode is native, so running mise tasks directly is fine.
+- [strength] Contracts name the regression they catch rather than "tests pass": "a bare prefix..'/' check yields '//' and fails this", "a regression to stdpath(\"state\") fails this", "if it drops it, the guard disarms after the first :CodriverHandover". That's the standard to keep.
+- [strength] The layering is sound. A pure matcher (t-2) and decision (t-3) with injected realpath/pid_alive/connectable prove c-5/c-7/c-9 in busted. t-7 then re-proves them against real processes (the `sleep 60` pid-reuse fixture for c-9 is a good one), and t-9 closes the publisher/reader field-name contract end to end.
+- [strength] Each locked decision has a test that would fail if it were violated: `unlinked_role` via t-3's decide/decide_unlinked parity table, `liveness_means_session_running` via t-6's "setup() alone has no project_dir", `no_opt_out` via t-7's `CODRIVER_STATE_FILE=""` and dead-record fall-through cases.
+
+## Summary
+Coverage and contracts are strong, but t-6 as written lets any later `:Codriver*` preflight after a `:cd` move `project_dir` and silently disarm the guard, and two prose gates (t-6, t-7) need preconditions or contract items before execution.
