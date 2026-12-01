@@ -1,0 +1,170 @@
+task_seq = 0
+
+[phase]
+  id = "navigator-writes"
+
+[[task]]
+  id = "t-1"
+  wave = 1
+  title = "Resolve write targets for memory dir and write_allow"
+  files = ["lua/codriver/hook/decision.lua", "tests/codriver/hook_decision_spec.lua"]
+  description = """
+Add M.memory_dir(transcript_path): <dirname(transcript_path)>/memory verbatim, nil when nil/""/relative (fail closed). Add M.writable_roots(session, ctx) -> list of {path, excludes?, label}: <root>/.dross/ (excluding gate/, local.toml), the memory dir, each write_allow entry resolved against ctx.project_root.
+decide()'s write branch resolves the target once via resolve_path and segment-matches it against writable_roots — the only allowance source; path_write_allowed's raw-string match goes. A memory/ that itself realpaths outside its parent gets no allowance.
+The spec defines a shared fixture corpus + fake realpath map that t-4/t-5 reuse. Before coding: list directory NAMES only (never contents) under ~/.claude/projects/ to confirm the <config>/projects/<slug>/<session>.jsonl + memory/ layout, and confirm whether subagent PreToolUse payloads carry a nested transcript_path (…/<session>/subagents/x.jsonl). If they do, STOP and ask the human for a ruling on memory_dir_source (locked) before writing code.
+"""
+  covers = ["c-1", "c-2", "c-3", "c-8"]
+  test_contract = [
+    "Write, Edit, MultiEdit and NotebookEdit (notebook_path) to <dirname(transcript_path)>/memory/x.md all allow; an unrouted NotebookEdit path field fails the NotebookEdit case",
+    "the same memory write with transcript_path nil, \"\" or \"rel/x.jsonl\" denies — memory_dir that stops failing closed fails these",
+    "memory/../<uuid>.jsonl, another slug's memory/x.md, .../-a-b/memoryx/y (segment boundary), memory/../../settings.json, ~/.claude/settings.json, memory/link/x where link -> repo (fake realpath), and a memory dir that is itself a symlink out of its parent all deny (c-2)",
+    "write_allow {\"notes\"}: notes/../lua/x.lua denies — today's lexical match allows it, so this fails on unchanged code",
+    "write_allow {\"notes\"}: notes/link/x (link -> /elsewhere) and a dangling symlink under notes/ deny; notes-leak/x still denies",
+    "write_allow {\"notes\"}: absolute <root>/notes/todo.md allows — today's raw match never matches absolute paths, so this fails on unchanged code",
+    "memory_dir(\"/c/projects/-Users-a-my.proj_x y-ž/abc.jsonl\") == \"/c/projects/-Users-a-my.proj_x y-ž/memory\" byte-for-byte, and likewise for a parent containing \"%\", \"é\" and \"日本\"; any gsub/match without plain=true fails this (c-8)",
+    "bijection over the corpus: a probe under each writable_roots entry (minus excludes) allows, and every corpus path decide() allows lies under some returned root — a second allowance path in decide() outside writable_roots fails this",
+    ".dross/gate/ and .dross/local.toml (any case) still deny through the new branch",
+    "with write_allow nil, <root>/notes/x denies exactly as before",
+    "the existing relative-path write_allow specs are converted to pass ctx.project_root, not deleted",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-2"
+  wave = 1
+  title = "Export enumerable Bash and dross allowlists"
+  files = ["lua/codriver/hook/bash.lua", "lua/codriver/hook/dross_policy.lua", "tests/codriver/hook_bash_spec.lua"]
+  description = """
+dross_policy.allowed_calls() -> { groups = <whole-group allows>, verbs = { <group> = {<verb>...} } } built from GROUP_ALLOW and VERB_POLICY.allow, plus driver_only() naming GROUP_DENY groups and deny verbs — the shape t-5 renders compactly.
+bash.runnable_examples(test_command, bash_allow): each allowed head, one `git <sub>` per allowed subcommand, the exact test_command; heads evaluate() would split (e.g. "a;b") are filtered. bash.forbidden_options(head) exposes HEAD_FORBIDDEN_OPTIONS. Policy unchanged — enumeration only.
+"""
+  covers = ["c-10"]
+  test_contract = [
+    "every `dross <group>` (whole groups) and `dross <group> <verb>` (per-verb groups) from allowed_calls() passes dross_policy.evaluate and bash.evaluate; an entry the policy refuses fails this",
+    "allowed_calls() contains no GROUP_DENY group and no deny verb — \"dross execute\", \"dross gate\", \"dross trust\", \"dross task status\", \"dross changes record\" and \"dross env set\" never appear",
+    "no per-verb group (phase, task, changes, stack, env, remote) appears in allowed_calls().groups — listing `task` bare would present `dross task status` as runnable",
+    "runnable_examples never contains bare \"git\" (evaluate(\"git\") refuses) and contains one \"git <sub>\" per allowed subcommand, each passing bash.evaluate",
+    "bash_allow heads {\"jq\", \"a;b\"}: \"jq\" is listed and \"a;b\" is not",
+    "forbidden_options(head) deep-equals HEAD_FORBIDDEN_OPTIONS[head]; after the refactor `find . -exec rm {} \\;` is still refused",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-3"
+  wave = 1
+  title = "Register UserPromptSubmit hook without clobbering user hooks"
+  files = ["lua/codriver/hook/claude_settings.lua", "lua/codriver/session.lua", "tests/codriver/hook_claude_settings_spec.lua", "tests/codriver/session_spec.lua", "tests/nvim/hook_install_check.lua"]
+  description = """
+Add marker "codriver%-prompt%-hook%.lua" to HOOK_MARKERS. Replace the enumerated hook entries in ARRAY_TYPE_PATHS with a rule: hooks.<AnyEvent> and hooks.<AnyEvent>[i].hooks always encode as arrays — encode_array must stop resetting the type path to {} for array items so nested keys can match.
+arm() gains a third install() of scripts/codriver-prompt-hook.lua under "UserPromptSubmit". The script lands in t-6; don't dogfood arm() between t-3 and t-6.
+Before changing install() call counts, read tests/nvim/hook_settings_check.lua and the session_spec fake.
+"""
+  covers = ["c-9"]
+  test_contract = [
+    "merge+encode of {\"hooks\":{\"UserPromptSubmit\":[],\"SessionStart\":[{\"hooks\":[]}]}} round-trips both as [] — today both become {}, so this fails on unchanged code and on an ARRAY_TYPE_PATHS-only fix",
+    "a user UserPromptSubmit entry (\"~/bin/my-prompt.sh\") and foreign PreToolUse/Stop/PostToolUse entries are kept deep-equal and in order; exactly one codriver UserPromptSubmit entry is appended, and a second merge still leaves exactly one",
+    "a stale codriver-prompt-hook.lua entry from a different plugin root is replaced, not duplicated; a user command merely containing \"codriver\" (\"codriver-notes.sh\") is kept",
+    "merging UserPromptSubmit leaves hooks.PreToolUse, hooks.Stop and permissions.allow byte-identical after encode",
+    "session_spec: each ensure_server() makes three installs, the third with hook_event \"UserPromptSubmit\" and a command matching \"^nvim %-%-clean %-l .*/scripts/codriver%-prompt%-hook%.lua$\"; the existing two-install assertions are updated to three, not deleted",
+    "hook_install_check: real :CodriverStart records three installs before terminal.open and settings.local.json holds exactly one UserPromptSubmit entry — its current exactly-two assertion goes red otherwise",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-4"
+  wave = 2
+  title = "Share live-session resolution; pass transcript to decide"
+  files = ["lua/codriver/hook/live.lua", "scripts/codriver-hook.lua", "tests/nvim/enforcement_memory_check.lua"]
+  description = """
+New lua/codriver/hook/live.lua: move connectable / pid_alive / realpath, the linked probe, the unlinked match and the ctx builder (project_root, cwd, transcript_path) out of codriver-hook.lua into live.resolve(env, payload) -> { kind = "linked"|"unlinked"|"none", sessions, ctx }.
+codriver-hook.lua calls it; its fail-closed pcall wrapper stays in the script and fail-open/fail-closed behaviour is unchanged. ctx.transcript_path reaches decide and decide_unlinked for every session.
+Before coding: confirm in the Claude Code hooks reference that PreToolUse payloads carry transcript_path. New check file tests/nvim/enforcement_memory_check.lua.
+"""
+  covers = ["c-1", "c-2", "c-3", "c-8"]
+  depends_on = ["t-1"]
+  test_contract = [
+    "real hook subprocess, real sandbox dirs: Write to <dirname(transcript_path)>/memory/MEMORY.md prints nothing (allowed) for all four write tools, including before memory/ exists",
+    "the same payload without transcript_path prints a deny — ctx wiring that drops transcript_path fails the allow cases, one that fails open fails this",
+    "a real symlink memory/out -> sandbox repo, memory/../x.jsonl, a second slug's memory/ and $CLAUDE_CONFIG_DIR/settings.json each print a deny document and leave the target sha256-identical",
+    "write_allow {\"notes\"} with a real notes/link -> outside dir denies notes/link/x.lua and <project>/notes/../lua/x.lua",
+    "c-8: project at \"my.proj_ñ dir\", CLAUDE_CONFIG_DIR containing a space; a transcript under the non-derivable slug \"zz-unrelated\" gets its memory/ allowed while the memory/ a cwd-based slug derivation would produce is denied — re-deriving the slug fails this",
+    "unlinked path (no CODRIVER_STATE_FILE, live navigator record for the project): the memory write allows, the other-slug write denies with UNLINKED_NOTE in the reason",
+    "driver role still allows a write to lua/x.lua",
+    "a record whose pid is alive but whose address refuses a connection resolves unlinked, not linked",
+    "a mode-000 state dir resolves \"none\" and the hook exits 0 with no output, as today",
+    "enforcement_liveness_check, enforcement_write_check, enforcement_bash_check, unlinked_guard_check and unlinked_e2e_check stay green with no edits to those files — an extraction that changes resolution fails one of them",
+  ]
+  status = "pending"
+
+  [[task.preconditions]]
+    run = "mise run test-nvim"
+
+[[task]]
+  id = "t-5"
+  wave = 2
+  title = "Build navigator/driver prompt context purely"
+  files = ["lua/codriver/hook/prompt_context.lua", "tests/codriver/hook_prompt_context_spec.lua"]
+  description = """
+New pure module: build(resolution, ctx) -> string|nil; every path and command is a backticked span. Writes from decision.writable_roots; shell from bash.runnable_examples + forbidden_options caveats; dross rendered compactly from allowed_calls(): one line of whole groups, exact verbs only for per-verb groups, a short driver-only line.
+Unlinked: candidates from the union of matched sessions, each kept only if decision.decide_unlinked allows it (intersection by construction); unlinked note pointing at :CodriverStart appended. Driver (driver_context): role name + "no write restrictions", no list. Unknown role: says role could not be determined and every tool call is refused; lists nothing.
+"""
+  covers = ["c-4", "c-5", "c-10"]
+  depends_on = ["t-1", "t-2"]
+  test_contract = [
+    "nil / kind \"none\" returns nil (c-7 at the pure layer)",
+    "driver text contains \"driver\" and \"no write restrictions\" and contains no \".dross\", no memory path, no write_allow entry and no command list",
+    "navigator text names \"navigator\"; every backticked path in its Writes section joined with /probe.md makes decision.decide allow, and the listed exclusions (.dross/gate/, .dross/local.toml) are named and deny",
+    "for every t-1 corpus path decide allows, some listed location covers it — a root allowed but not rendered fails this, as does one rendered but denied",
+    "every backticked command, and every `dross <group>` / `dross <group> <verb>` expanded from the compact dross lines, passes bash.evaluate(cmd, test_command, bash_allow); test_command appears verbatim",
+    "no runnable span equals \"git\", \"dross execute\", \"dross gate\" or \"dross task status\"",
+    "with ctx.transcript_path nil the memory dir is neither listed nor allowed",
+    "paths containing spaces, \"é\" or \"日本\" render verbatim",
+    "role \"banana\" / nil does not raise, says the role could not be determined and every tool call is refused, and lists nothing",
+    "unlinked {nav A{notes}, nav B{notes/sub, docs}, driver C}: names \"navigator\", lists notes/sub but not notes or docs, every listed path/command is allowed by decide_unlinked, and contains \":CodriverStart\"",
+    "unlinked navigators with different test_commands list no test command",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-6"
+  wave = 3
+  title = "Add UserPromptSubmit entrypoint script"
+  files = ["scripts/codriver-prompt-hook.lua", "tests/nvim/harness.lua", "tests/nvim/prompt_hook_check.lua", "tests/nvim/prompt_role_flip_check.lua"]
+  description = """
+New `nvim --clean -l` script: read payload, live.resolve, prompt_context.build; emit exactly one {hookSpecificOutput:{hookEventName:"UserPromptSubmit", additionalContext}} or nothing. Always exit 0, fail open; never notify_unlinked from here. harness gains run_prompt_hook(payload, env).
+Before coding: confirm the UserPromptSubmit contract in the hooks reference (additionalContext on exit 0; exit 2 blocks and erases the prompt; non-JSON stdout is injected raw).
+"""
+  covers = ["c-4", "c-6", "c-7"]
+  depends_on = ["t-4", "t-5"]
+  test_contract = [
+    "linked navigator: stdout decodes as one JSON doc with hookEventName \"UserPromptSubmit\" and additionalContext naming \"navigator\", exit 0; a driver record gives the driver text",
+    "c-7: no record / no CODRIVER_STATE_FILE / no matching scan entry, a dead-pid record, and unparsable stdin each print \"\" and exit 0",
+    "a mode-000 state dir and build() raising via a corrupt record exit 0, never 2 (exit 2 would erase the prompt), and stdout never contains \"\\\"decision\\\"\" or \"block\"",
+    "unlinked (no CODRIVER_STATE_FILE, live matching navigator record): navigator context plus the :CodriverStart note",
+    "prompt_role_flip_check, real setup() in-process: :CodriverHandover -> the next run_prompt_hook names \"driver\"; :CodriverTakeback -> the next names \"navigator\"; no re-setup between runs — any role caching fails this (c-6)",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-7"
+  wave = 4
+  title = "Prove prompt and tool hook agree end-to-end; document"
+  files = ["tests/nvim/navigator_parity_check.lua", "README.md", "tests/codriver/readme_spec.lua"]
+  description = """
+Headless: arm() a project whose path contains ".", "_", " " and "é日本", with a pre-existing user UserPromptSubmit hook. Run the REGISTERED prompt command read back from settings.local.json (not harness.run_prompt_hook's hardcoded path) and replay every backticked span through harness.run_hook.
+README documents memory-dir writes, write_allow matching the resolved target, and the per-prompt role context; drop the "nothing is writable while navigator" claim.
+"""
+  covers = ["c-3", "c-5", "c-8", "c-9", "c-10"]
+  depends_on = ["t-3", "t-4", "t-6"]
+  test_contract = [
+    "the UserPromptSubmit command read back after arm() names a script path that exists, and running it yields navigator context — a wrong registered path or name fails here, not in production",
+    "the user's own UserPromptSubmit entry is still present after arm() (c-9 on real disk)",
+    "every listed write location: run_hook Write <loc>/parity-probe.md prints nothing (c-5); every listed command: run_hook Bash prints nothing (c-10) — listing/enforcement drift between the two processes fails here",
+    "in the special-char project with transcript_path <sandbox>/claude/projects/<slug>/s1.jsonl the memory write and a .dross/plan.md write allow, and the context lists that exact memory path (c-8)",
+    "readme_spec fails unless README names Claude's memory directory as navigator-writable, states write_allow matches the resolved target (naming `..` and symlinks), and states every prompt in a live session carries the current role",
+    "readme_spec fails if README still says nothing is writable while navigator",
+  ]
+  status = "pending"
+
+  [[task.preconditions]]
+    run = "mise run test-nvim"

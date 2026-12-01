@@ -1,3 +1,5 @@
+new = ["rel/x.jsonl", "memory/x.md", "../settings.json", "codriver-notes.sh", "x.jsonl", ".dross/plan.md"]
+
 [phase]
   id = "navigator-writes"
   title = "navigator-writes"
