@@ -88,20 +88,32 @@ local function emit_deny(reason)
   }))
 end
 
----True when a Neovim RPC server is accepting connections at `address`: the
----address a crashed Neovim left behind refuses, even when its pid has since
----been reused by an unrelated process (c-9). `host:port` is a TCP listener
----(`nvim --listen 127.0.0.1:6666`); anything else is a named pipe / socket.
----The channel is closed again at once — this is a liveness check, not a call.
----@param address string
----@return boolean
-local function connectable(address)
+---An RPC channel to the Neovim listening at `address`, or nil when nothing
+---answers there. `host:port` is a TCP listener (`nvim --listen
+---127.0.0.1:6666`); anything else is a named pipe / socket.
+---@param address any
+---@return integer|nil
+local function rpc_channel(address)
   if type(address) ~= "string" or address == "" then
-    return false
+    return nil
   end
   local mode = address:match("^[^/]+:%d+$") and "tcp" or "pipe"
   local ok_chan, chan = pcall(vim.fn.sockconnect, mode, address, { rpc = true })
   if not ok_chan or type(chan) ~= "number" or chan == 0 then
+    return nil
+  end
+  return chan
+end
+
+---True when a Neovim RPC server is accepting connections at `address`: the
+---address a crashed Neovim left behind refuses, even when its pid has since
+---been reused by an unrelated process (c-9).
+---The channel is closed again at once — this is a liveness check, not a call.
+---@param address string
+---@return boolean
+local function connectable(address)
+  local chan = rpc_channel(address)
+  if not chan then
     return false
   end
   -- The connect already answered the question. A close that fails changes
@@ -109,6 +121,29 @@ local function connectable(address)
   -- still open with it.
   pcall(vim.fn.chanclose, chan)
   return true
+end
+
+-- Run inside the receiving Neovim. It may be running an older codriver whose
+-- notify module has no unlinked(), so the call is guarded rather than made
+-- blind: a failed notification there is invisible to everyone, this script
+-- included, so the guard is the only thing that keeps it from failing.
+local UNLINKED_NOTIFY_LUA = "local ok, n = pcall(require, 'codriver.hook.notify') "
+  .. "if ok and type(n) == 'table' and type(n.unlinked) == 'function' then n.unlinked(...) end"
+
+---Tell every matched Neovim that an unlinked Claude is working in its project
+---(c-3) — on every matched call, allowed or denied: this is detection, not a
+---refusal, and the receiving side keeps it to one notification per Claude
+---session. Fire-and-forget: a dead or slow address changes nothing here.
+---@param sessions table[]
+---@param session_id any
+local function notify_unlinked(sessions, session_id)
+  local id = type(session_id) == "string" and session_id or nil
+  for _, session in ipairs(sessions) do
+    local chan = rpc_channel(session.address)
+    if chan then
+      pcall(vim.rpcnotify, chan, "nvim_exec_lua", UNLINKED_NOTIFY_LUA, { { session_id = id } })
+    end
+  end
 end
 
 ---True when a process with this pid exists (signal 0 delivers nothing).
@@ -229,8 +264,13 @@ if not ok_decide or type(result) ~= "table" then
   result = { permission = "deny", reason = INDETERMINATE_REASON .. " " .. UNLINKED_NOTE }
 end
 
+-- The decision is written first, so nothing on the notification side can delay
+-- or change it. No per-call refused() notification here: the unlinked notice
+-- below already tells the editor, once per Claude session rather than once
+-- per blocked call.
 if result.permission == "deny" then
   emit_deny(result.reason)
 end
+pcall(notify_unlinked, sessions, payload.session_id)
 
 os.exit(0, true)
