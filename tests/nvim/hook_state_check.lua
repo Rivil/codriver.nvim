@@ -369,8 +369,147 @@ harness.expect_eq(
 )
 harness.expect_eq(cleared.role, nil, "a deleted record must report role = nil")
 
+-- 9. c-10: the record directory does not move with NVIM_APPNAME. stdpath("state")
+-- carries the appname, so a codriver Neovim started under NVIM_APPNAME=foo would
+-- publish where a hook running without it never looks.
+local appname_before = vim.env.NVIM_APPNAME
+vim.env.NVIM_APPNAME = nil
+local plain_path, plain_dir = state.path(), state.dir()
+state.publish({ role = "navigator" })
+vim.env.NVIM_APPNAME = "foo"
+local foo_path, foo_dir = state.path(), state.dir()
+local foo_scan = state.scan()
+vim.env.NVIM_APPNAME = appname_before
+
+harness.expect_eq(foo_path, plain_path, "path() moved with NVIM_APPNAME — it is built from stdpath(\"state\") again")
+harness.expect_eq(foo_dir, plain_dir, "dir() moved with NVIM_APPNAME — scan() would miss records from other appnames")
+harness.expect_eq(
+  plain_dir,
+  STATE_HOME .. "/codriver",
+  "dir() must be $XDG_STATE_HOME/codriver, with no appname segment"
+)
+harness.expect_eq(
+  plain_path,
+  plain_dir .. "/" .. vim.uv.os_getpid() .. ".json",
+  "path() must be dir()/<pid>.json — scan() recovers the pid from the name"
+)
+local found_own = false
+for _, entry in ipairs(foo_scan) do
+  if entry.pid_from_name == vim.uv.os_getpid() and entry.record and entry.record.role == "navigator" then
+    found_own = true
+  end
+end
+harness.expect(found_own, "scan() under NVIM_APPNAME=foo did not find the record published without it")
+
+-- 10. scan(): a missing directory is an empty list, not an error.
+local SCAN_HOME = harness.sandbox_root .. "/state-scan"
+vim.env.XDG_STATE_HOME = SCAN_HOME
+harness.expect_eq(vim.fn.isdirectory(state.dir()), 0, "the scan fixture directory must not exist yet")
+local ok_empty, empty = pcall(state.scan)
+harness.expect(ok_empty, "scan() raised on a missing state directory: %s", tostring(empty))
+harness.expect_eq(#empty, 0, "scan() of a missing state directory must return {}")
+
+-- 11. scan() returns every <pid>.json beside a corrupt or unreadable one, and
+-- nothing else in the directory.
+state.publish({ role = "navigator", address = "/tmp/codriver-scan.sock" })
+local SCAN_DIR = state.dir()
+harness.write(SCAN_DIR .. "/111.json", "{not json")
+harness.write(SCAN_DIR .. "/222.json", vim.json.encode({ schema = SCHEMA, pid = 222, role = "driver" }))
+harness.write(SCAN_DIR .. "/333.json", vim.json.encode({ schema = SCHEMA, pid = 333, role = "navigator" }))
+harness.write(SCAN_DIR .. "/444.json.tmp", vim.json.encode({ schema = SCHEMA, pid = 444, role = "navigator" }))
+harness.write(SCAN_DIR .. "/notes.json", vim.json.encode({ schema = SCHEMA, pid = 555, role = "navigator" }))
+assert(vim.uv.fs_chmod(SCAN_DIR .. "/333.json", 0))
+
+local ok_scan, scanned = pcall(state.scan)
+assert(vim.uv.fs_chmod(SCAN_DIR .. "/333.json", tonumber("600", 8)))
+harness.expect(ok_scan, "scan() raised beside a corrupt or mode-000 record: %s", tostring(scanned))
+
+local by_pid = {}
+for _, entry in ipairs(scanned) do
+  harness.expect(
+    not entry.path:find("%.tmp$") and vim.fn.fnamemodify(entry.path, ":t") ~= "notes.json",
+    "scan() returned %s — only <pid>.json records belong in the list",
+    entry.path
+  )
+  by_pid[entry.pid_from_name] = entry
+end
+harness.expect_eq(#scanned, 4, "scan() must return exactly the four <pid>.json records")
+
+local own = by_pid[vim.uv.os_getpid()]
+harness.expect(own and own.record, "scan() lost this process's own record")
+harness.expect_eq(own.record.address, "/tmp/codriver-scan.sock", "scan() must return the record's address")
+harness.expect_eq(by_pid[222] and by_pid[222].record and by_pid[222].record.role, "driver", "valid record 222")
+harness.expect_eq(by_pid[111] and by_pid[111].record, nil, "a `{not json` record must come back with record = nil")
+harness.expect_eq(by_pid[111] and by_pid[111].err, "corrupt", "a `{not json` record's err must be \"corrupt\"")
+-- chmod 0 stops nobody running as root, so the unreadable case is only
+-- asserted where mode 000 actually makes the file unreadable.
+if vim.uv.getuid() ~= 0 then
+  harness.expect_eq(by_pid[333] and by_pid[333].record, nil, "a mode-000 record must come back with record = nil")
+  harness.expect(by_pid[333] and by_pid[333].err ~= nil, "a mode-000 record must carry an err")
+end
+
+-- 11b. A state dir that exists but cannot be listed is not "no sessions": scan()
+-- raises instead of returning {}, so the caller cannot mistake it for an empty
+-- directory. Here `codriver` is a regular file (ENOTDIR).
+local NOTDIR_HOME = harness.sandbox_root .. "/state-notdir"
+vim.env.XDG_STATE_HOME = NOTDIR_HOME
+harness.write(NOTDIR_HOME .. "/codriver", "not a directory")
+local ok_notdir, notdir_err = pcall(state.scan)
+harness.expect(
+  not ok_notdir,
+  "scan() returned %s for a state dir that is not a directory — only ENOENT may read as no sessions",
+  vim.inspect(notdir_err)
+)
+harness.expect_contains(tostring(notdir_err), NOTDIR_HOME, "scan()'s error must name the directory it could not list")
+
+-- 12. address and project_dir through real JSON. With nothing serving,
+-- project_dir reads back nil — never vim.NIL, which is truthy.
+vim.env.XDG_STATE_HOME = STATE_HOME
+local PROJECT = harness.sandbox_root .. "/project"
+state.set_serving(nil)
+state.publish({ role = "navigator", address = "/tmp/codriver-check.sock", test_command = "mise run test" })
+local unserved = state.read(state.path())
+harness.expect_eq(unserved.address, "/tmp/codriver-check.sock", "publish() must write the address it was given")
+harness.expect_eq(unserved.project_dir, nil, "with nothing serving, project_dir must read back nil (not vim.NIL)")
+
+state.set_serving(PROJECT)
+local served = state.read(state.path())
+harness.expect_eq(served.project_dir, PROJECT, "set_serving() must republish with project_dir")
+harness.expect_eq(served.address, "/tmp/codriver-check.sock", "set_serving() must keep the address")
+harness.expect_eq(served.test_command, "mise run test", "set_serving() must keep test_command")
+harness.expect_eq(served.role, "navigator", "set_serving() must keep the role")
+
+state.publish({ role = "driver" })
+harness.expect_eq(
+  state.read(state.path()).project_dir,
+  PROJECT,
+  "a role-only publish (the handover republish) dropped project_dir — the guard disarms after :CodriverHandover"
+)
+
+-- 13. probe() with a connect check: a live pid whose address refuses is no
+-- session (c-9); one that accepts reports the record.
+state.publish({ role = "navigator", address = "/tmp/codriver-check.sock" })
+local refused = state.probe({ CODRIVER_STATE_FILE = state.path() }, {
+  connectable = function()
+    return false
+  end,
+})
+harness.expect_eq(refused.live, false, "a live pid whose address refuses a connection must probe live=false")
+local accepted = state.probe({ CODRIVER_STATE_FILE = state.path() }, {
+  connectable = function()
+    return true
+  end,
+})
+harness.expect_eq(accepted.live, true, "a live pid whose address accepts must probe live")
+harness.expect_eq(accepted.project_dir, PROJECT, "probe() must surface project_dir")
+
+state.clear()
+state.publish({ role = "navigator" })
+harness.expect_eq(state.read(state.path()).project_dir, nil, "clear() must reset serving for the next publish()")
+state.clear()
+
 harness.ok(
-  "the state path is sandbox-resolved and outside the tree, publish is temp-plus-rename carrying schema/pid/"
-    .. "test_command/bash_allow, read keeps missing and corrupt apart, and probe answers in three states keyed on "
-    .. "kill(pid, 0)"
+  "the state path is sandbox-resolved, outside the tree and NVIM_APPNAME-independent, publish is "
+    .. "temp-plus-rename carrying schema/pid/test_command/bash_allow/address/project_dir, read keeps missing and "
+    .. "corrupt apart, scan lists every <pid>.json, and probe answers in three states keyed on kill(pid, 0)"
 )

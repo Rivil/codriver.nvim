@@ -113,21 +113,28 @@ local function fake_claude_settings()
   return fake
 end
 
+---Records every project directory set_serving() is handed, in order. Kept
+---out of the shared `events` log: the arming specs above assert that log
+---exactly, and what they pin is hook-before-server, not this.
 local function fake_hook_state()
-  local fake = { cleared = 0 }
+  local fake = { cleared = 0, serving = {} }
   fake.clear = function()
     fake.cleared = fake.cleared + 1
+  end
+  fake.set_serving = function(dir)
+    table.insert(fake.serving, dir)
   end
   return fake
 end
 
 describe("codriver.session", function()
-  local vendor, terminal, selection, claude_settings, hook_state, saved, readable
+  local vendor, terminal, selection, claude_settings, hook_state, saved, readable, cwd
 
   before_each(function()
     session._reset()
     events = {}
     readable = {}
+    cwd = CWD
     vendor, terminal, selection = fake_vendor(), fake_terminal(), fake_selection()
     claude_settings, hook_state = fake_claude_settings(), fake_hook_state()
 
@@ -152,7 +159,7 @@ describe("codriver.session", function()
         return readable[path] and 1 or 0
       end,
       getcwd = function()
-        return CWD
+        return cwd
       end,
       resolve = function(path)
         return path
@@ -427,6 +434,76 @@ describe("codriver.session", function()
 
       assert.is_true(again.started)
       assert.are.equal(12345, again.port)
+    end)
+  end)
+
+  describe("serving", function()
+    -- The record names a project directory exactly while a session runs
+    -- (liveness_means_session_running): set_serving() belongs to the
+    -- stopped->started transition and to nothing else.
+
+    it("names the armed directory when the server goes from stopped to started", function()
+      session.ensure_server()
+
+      assert.are.same({ CWD }, hook_state.serving)
+      assert.are.equal(
+        CWD .. "/.claude/settings.local.json",
+        claude_settings.installs[1].path,
+        "the same dir arm() used"
+      )
+    end)
+
+    it("does so through start() as well, once", function()
+      session.start()
+
+      assert.are.same({ CWD }, hook_state.serving)
+    end)
+
+    it("is never called on a failed start", function()
+      vendor.start_error = "port unavailable"
+
+      session.ensure_server()
+
+      assert.are.same({}, hook_state.serving, "no server, so no session for an unlinked Claude to inherit")
+    end)
+
+    it("is never called when the session is already running", function()
+      session.ensure_server()
+
+      local again = session.ensure_server()
+
+      assert.is_true(again.already_running)
+      assert.are.same({ CWD }, hook_state.serving)
+    end)
+
+    it("keeps the original directory when an already-running ensure_server() re-arms elsewhere", function()
+      session.ensure_server()
+      cwd = "/tmp/codriver-session-spec/elsewhere"
+
+      session.ensure_server()
+
+      assert.are.equal(cwd .. "/.claude/settings.local.json", claude_settings.installs[3].path, "arm() did re-run")
+      assert.are.same({ CWD }, hook_state.serving, "the project is fixed for the session — no :cd republish")
+    end)
+
+    it("is never called by stop()", function()
+      session.ensure_server()
+
+      session.stop()
+      session.stop()
+
+      assert.are.same({ CWD }, hook_state.serving)
+      assert.are.equal(1, hook_state.cleared, "stop() disarms through clear(), not set_serving(nil)")
+    end)
+
+    it("is called again when a stopped session restarts", function()
+      session.ensure_server()
+      session.stop()
+      cwd = "/tmp/codriver-session-spec/restarted"
+
+      session.ensure_server()
+
+      assert.are.same({ CWD, cwd }, hook_state.serving, "a restart republishes, naming the dir it re-armed")
     end)
   end)
 

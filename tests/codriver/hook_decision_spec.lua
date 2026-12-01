@@ -458,4 +458,113 @@ describe("codriver.hook.decision", function()
       assert.are.equal("/elsewhere/x", decision.resolve_path("/repo/.dross/link/../x", "/", realpath))
     end)
   end)
+
+  -- decide_unlinked(payload, sessions, ctx): a Claude with no live session of
+  -- its own, held to every live codriver session whose project contains it.
+  describe("decide_unlinked", function()
+    local ROOT = "/repo"
+    local CTX = { project_root = ROOT, cwd = ROOT }
+
+    local function payload(tool, tool_input)
+      return { tool = tool, tool_input = tool_input }
+    end
+
+    -- Every shape decide() tells apart, so the parity check below spans the
+    -- whole decision surface rather than one tool.
+    local PARITY = {
+      payload("Edit", { file_path = "src/x.lua" }),
+      payload("Write", { file_path = "src/x.lua" }),
+      payload("MultiEdit", { file_path = "src/x.lua" }),
+      payload("NotebookEdit", { notebook_path = "nb.ipynb" }),
+      payload("Bash", { command = "rm x" }),
+      payload("Bash", { command = "git status" }),
+      payload("Bash", { command = TEST_COMMAND }),
+      payload("Read", { file_path = "src/x.lua" }),
+      payload("SomeUnknownTool", {}),
+      payload("Write", { file_path = ROOT .. "/.dross/phases/p/spec.toml" }),
+      payload("Write", { file_path = "notes/todo.md" }),
+    }
+
+    local function with_write_allow(session)
+      local copy = {}
+      for k, v in pairs(session) do
+        copy[k] = v
+      end
+      copy.write_allow = { "notes" }
+      return copy
+    end
+
+    it("decides a single matched session exactly as decide() would, for both roles (unlinked_role)", function()
+      for _, session in ipairs({ with_write_allow(NAVIGATOR), with_write_allow(DRIVER) }) do
+        for _, p in ipairs(PARITY) do
+          local linked = decision.decide(p, session, CTX)
+          local unlinked = decision.decide_unlinked(p, { session }, CTX)
+          assert.are.equal(
+            linked.permission,
+            unlinked.permission,
+            ("%s %s as %s"):format(p.tool, tostring((p.tool_input or {}).command), session.role)
+          )
+        end
+      end
+    end)
+
+    it("denies Edit under {driver, navigator} in either order — order cannot flip c-5", function()
+      local p = payload("Edit", { file_path = "src/x.lua" })
+      assert.are.equal("deny", decision.decide_unlinked(p, { DRIVER, NAVIGATOR }, CTX).permission)
+      assert.are.equal("deny", decision.decide_unlinked(p, { NAVIGATOR, DRIVER }, CTX).permission)
+    end)
+
+    it("denies a command only one of two navigators allows — any-deny, not first-match", function()
+      local allows_gh = { live = true, role = "navigator", bash_allow = { heads = { "gh" } } }
+      local plain = { live = true, role = "navigator" }
+      local p = payload("Bash", { command = "gh pr list" })
+
+      assert.are.equal("allow", decision.decide(p, allows_gh, CTX).permission, "fixture: gh must be allowed by one")
+      assert.are.equal("deny", decision.decide(p, plain, CTX).permission, "fixture: gh must be denied by the other")
+
+      assert.are.equal("deny", decision.decide_unlinked(p, { allows_gh, plain }, CTX).permission)
+      assert.are.equal("deny", decision.decide_unlinked(p, { plain, allows_gh }, CTX).permission)
+    end)
+
+    it("denies a matched record with an unknown role as indeterminate, with the unlinked note (c-8, c-2)", function()
+      local banana = { live = true, role = "banana" }
+      local result = decision.decide_unlinked(payload("Read", { file_path = "x" }), { banana }, CTX)
+
+      assert.are.equal("deny", result.permission)
+      assert.is_truthy(result.reason:find("role could not be determined", 1, true))
+      assert.is_truthy(result.reason:find(decision.UNLINKED_NOTE, 1, true))
+    end)
+
+    it("puts both the role reason and UNLINKED_NOTE in every deny (c-2)", function()
+      for _, p in ipairs(PARITY) do
+        local linked = decision.decide(p, NAVIGATOR, CTX)
+        local result = decision.decide_unlinked(p, { NAVIGATOR }, CTX)
+        if result.permission == "deny" then
+          assert.is_truthy(result.reason:find(decision.UNLINKED_NOTE, 1, true), p.tool)
+          assert.is_truthy(result.reason:find(linked.reason, 1, true), p.tool .. ": the role reason is missing")
+        end
+      end
+    end)
+
+    it("says it is not linked and how to link it", function()
+      assert.is_truthy(decision.UNLINKED_NOTE:find("not linked to the live codriver session", 1, true))
+      assert.is_truthy(decision.UNLINKED_NOTE:find(":CodriverStart", 1, true))
+    end)
+
+    it("allows with no reason when no session matched (c-4)", function()
+      local result = decision.decide_unlinked(payload("Edit", { file_path = "src/x.lua" }), {}, CTX)
+      assert.are.same({ permission = "allow" }, result)
+    end)
+
+    it("never puts UNLINKED_NOTE in a plain decide() reason (c-6 message isolation)", function()
+      local sessions = { NAVIGATOR, DRIVER, { live = true, role = "banana" }, with_write_allow(NAVIGATOR) }
+      for _, session in ipairs(sessions) do
+        for _, p in ipairs(PARITY) do
+          local result = decision.decide(p, session, CTX)
+          assert.is_falsy(result.reason and result.reason:find(decision.UNLINKED_NOTE, 1, true))
+          assert.is_falsy(result.reason and result.reason:find("not linked", 1, true))
+        end
+      end
+    end)
+  end)
 end)

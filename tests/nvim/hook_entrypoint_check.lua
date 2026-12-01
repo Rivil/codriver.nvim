@@ -15,11 +15,11 @@ local harness = dofile(here .. "/harness.lua").setup()
 local notify = require("codriver.hook.notify")
 local state = require("codriver.hook.state")
 
--- Captured before the redirect below: `mise where` (used further down to find
--- a mise-free PATH) stores its trust record under $XDG_STATE_HOME/mise, so a
--- child mise invocation needs this handed back or it resolves an empty trust
--- store out of the sandbox and refuses to run.
-local REAL_XDG_STATE_HOME = vim.env.XDG_STATE_HOME
+-- `mise where` (used further down to find a mise-free PATH) stores its trust
+-- record under $XDG_STATE_HOME/mise, so a child mise invocation needs the real
+-- one handed back or it resolves an empty trust store out of the sandbox and
+-- refuses to run. setup() has already redirected $XDG_STATE_HOME by now, so
+-- the real value comes from harness.real_xdg_state_home, captured before it.
 
 local STATE_HOME = harness.sandbox_root .. "/state"
 vim.fn.mkdir(STATE_HOME, "p", tonumber("700", 8))
@@ -191,7 +191,7 @@ do
       -- Falls back to the XDG default (unset is the common case) rather than
       -- passing an empty override, which vim.system treats as absent and
       -- leaves the redirected $XDG_STATE_HOME from above in place.
-      XDG_STATE_HOME = REAL_XDG_STATE_HOME or (harness.real_home .. "/.local/state"),
+      XDG_STATE_HOME = harness.real_xdg_state_home or (harness.real_home .. "/.local/state"),
     },
   })
   harness.expect_eq(mise_where.code, 0, "`mise where neovim` failed: " .. (mise_where.stderr or ""))

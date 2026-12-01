@@ -16,8 +16,8 @@ local M = {}
 
 M.version = {
   major = 0,
-  minor = 3,
-  patch = 3,
+  minor = 4,
+  patch = 1,
 }
 
 ---@return string
@@ -304,6 +304,11 @@ function M.setup(opts)
   ---a field it is not changing, or c-5's allowlisted test command (or a
   ---bash_allow/write_allow addition) silently stops working after the first
   ---handover.
+  ---
+  ---`address` goes out on every publish too: the unlinked guard only trusts a
+  ---record whose Neovim still accepts a connection on it (c-9). `project_dir`
+  ---is not this function's to write — codriver.session sets it only while a
+  ---session is actually running (liveness_means_session_running).
   ---@param role string
   local function publish_role(role)
     state.publish({
@@ -311,6 +316,7 @@ function M.setup(opts)
       test_command = resolved.codriver.test_command,
       bash_allow = resolved.codriver.bash_allow,
       write_allow = resolved.codriver.write_allow,
+      address = address,
     })
   end
 

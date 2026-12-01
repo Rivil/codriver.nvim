@@ -1,0 +1,98 @@
+new = ["notes.json"]
+
+[phase]
+  id = "unlinked-session-guard"
+  title = "unlinked-session-guard"
+  milestone = "v0.4"
+
+[[criteria]]
+  id = "c-1"
+  text = "When a codriver Neovim is live and its session's project directory (the directory :CodriverStart armed the hook in, fixed for the session) contains Claude's project directory, a hook call carrying no codriver session env is enforced under that Neovim's current role — navigator: writes and non-allowlisted Bash denied exactly as for a linked navigator; driver: allowed."
+
+[[criteria]]
+  id = "c-2"
+  text = "Every refusal of an unlinked Claude says it is not linked to the live codriver session and how to link it (start Claude from :CodriverStart), in addition to the usual role reason."
+
+[[criteria]]
+  id = "c-3"
+  text = "When an unlinked Claude is detected against a live codriver Neovim, that Neovim shows one notification per Claude session (keyed by the hook payload's session_id), not one per tool call."
+
+[[criteria]]
+  id = "c-4"
+  text = "With no live codriver Neovim for the project — none running, or only state files left by dead pids — an unlinked Claude is unaffected: every tool call allowed, no notification, no message."
+
+[[criteria]]
+  id = "c-5"
+  text = "When more than one live codriver Neovim matches the project, an unlinked Claude is enforced under the most restrictive of them: a call is denied if any matched session's decision would deny it, independent of pid or scan order."
+
+[[criteria]]
+  id = "c-6"
+  text = "A linked Claude whose own session is live (CODRIVER_STATE_FILE set and its Neovim alive) is decided exactly as today, from its own session's record only — another live Neovim's role never overrides it, and it never gets the unlinked message. A CODRIVER_STATE_FILE that is set but whose Neovim is gone (pid dead, or pid reused and its address refusing a connection) counts as unlinked; a live Neovim whose record was deleted (after :CodriverStop) keeps today's indeterminate deny."
+
+[[criteria]]
+  id = "c-7"
+  text = "Project matching resolves symlinks on both paths and matches only on a path-segment boundary: /code/app contains /code/app/sub but never /code/app-old, and /tmp/x matches /private/tmp/x."
+
+[[criteria]]
+  id = "c-8"
+  text = "A live Neovim's state record that is unreadable, unparseable, or has no project directory is never matched — it neither restricts an unlinked Claude nor notifies. A parseable, matched record whose role is neither navigator nor driver is denied as indeterminate, with the unlinked note."
+
+[[criteria]]
+  id = "c-9"
+  text = "A state record left by a Neovim that crashed is not treated as live even if its pid has been reused — liveness for the unlinked check also requires the record's Neovim address to accept a connection."
+
+[[criteria]]
+  id = "c-10"
+  text = "State records are published to and scanned from a directory that does not depend on NVIM_APPNAME, so a codriver Neovim run under any NVIM_APPNAME is found by the hook."
+
+[[decisions]]
+  key = "unlinked_role"
+  choice = "An unlinked Claude inherits the matching live session's current role; it is not blanket-denied and not warn-only."
+  why = "Matches what a linked Claude would get, so the role still means one thing; warn-only would keep the silent fail-open the milestone exists to close."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "liveness_means_session_running"
+  choice = "A Neovim counts as live for the unlinked guard only while its codriver session (the :CodriverStart server) is running — not merely because codriver is loaded."
+  why = "With no session there is nothing to link to; counting every nvim with codriver loaded would restrict plain Claudes whenever an editor is open in the repo."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "no_opt_out"
+  choice = "No env var or config switch lets an unlinked Claude bypass the guard; :CodriverHandover is the only way to let it write."
+  why = "An opt-out is exactly the kind of silent bypass this phase removes; handover is already the deliberate, visible switch."
+  locked = true
+  reversibility = "reversible"
+
+[[edges]]
+  class = "boundary"
+  outcome = "covered"
+  criteria = ["c-7"]
+
+[[edges]]
+  class = "empty"
+  outcome = "covered"
+  criteria = ["c-8"]
+
+[[edges]]
+  class = "concurrency"
+  outcome = "covered"
+  criteria = ["c-9"]
+
+[[edges]]
+  class = "adjacency"
+  outcome = "dismissed"
+  reason = "A Claude launched in a project subdirectory may not load the project's .claude/settings.local.json, so the hook never runs; that is hook installation, out of this guard's reach."
+
+[[edges]]
+  class = "encoding"
+  outcome = "dismissed"
+  reason = "Case-only path differences on case-insensitive APFS cannot bite: vim.uv.fs_realpath returns on-disk case (verified 2026-11-30), and c-7 resolves both paths through it."
+
+[[deferred]]
+  id = "cbe8477074c9bfda"
+  text = "Name the attach command (:CodriverAttachCmd) in the unlinked-Claude refusal message alongside :CodriverStart."
+  why = "The attach command is built in external-terminal-tmux; this phase can only point at :CodriverStart."
+  target = "external-terminal-tmux"

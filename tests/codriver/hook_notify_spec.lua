@@ -148,4 +148,87 @@ describe("codriver.hook.notify", function()
       assert.equal(2, #notifications())
     end)
   end)
+
+  describe("unlinked", function()
+    after_each(function()
+      _G.vim.uv = nil
+    end)
+
+    it("notifies once per Claude session_id, at WARN", function()
+      for _ = 1, 3 do
+        notify.unlinked({ session_id = "A" })
+      end
+
+      assert.equal(1, #notifications())
+      assert.equal(_G.vim.log.levels.WARN, notifications()[1].level)
+
+      notify.unlinked({ session_id = "B" })
+      assert.equal(2, #notifications(), "a second Claude session is new information")
+    end)
+
+    it("does not speak again for the same session however much time passes", function()
+      -- refused()'s one-second window must not be reused: an unlinked Claude
+      -- that works for ten minutes is still one notification.
+      local c = clock()
+      _G.vim.uv = { now = c.now }
+
+      notify.unlinked({ session_id = "A" })
+      c.advance(10 * 60 * 1000)
+      notify.unlinked({ session_id = "A" })
+
+      assert.equal(1, #notifications())
+    end)
+
+    it("shares one 'unknown' key for a missing, non-string or non-table session_id, without raising", function()
+      for _, payload in ipairs({ { session_id = nil }, { session_id = {} }, "not a table", 42 }) do
+        assert.has_no.errors(function()
+          notify.unlinked(payload)
+        end)
+      end
+      assert.has_no.errors(function()
+        notify.unlinked()
+      end)
+
+      assert.equal(1, #notifications())
+    end)
+
+    it("keeps a hostile session_id to one line", function()
+      notify.unlinked({ session_id = "abc\nfake second line\r%s" })
+
+      local msg = notifications()[1].msg
+      assert.is_nil(msg:find("\n", 1, true))
+      assert.is_nil(msg:find("\r", 1, true))
+    end)
+
+    it("caps a very long session_id", function()
+      notify.unlinked({ session_id = string.rep("x", 10000) })
+
+      assert.is_true(#notifications()[1].msg < 400)
+    end)
+
+    it("says the Claude is not linked and how to link it", function()
+      notify.unlinked({ session_id = "A" })
+
+      local msg = notifications()[1].msg
+      assert.is_truthy(msg:find("not linked", 1, true))
+      assert.is_truthy(msg:find(":CodriverStart", 1, true))
+      assert.is_truthy(msg:find("A", 1, true), "the message must name the session")
+    end)
+
+    it("returns nothing at all", function()
+      assert.equal(0, select("#", notify.unlinked({ session_id = "A" })))
+    end)
+
+    it("_reset() clears the unlinked seen-set as well as refused()'s state", function()
+      local c = clock()
+      notify.unlinked({ session_id = "A" })
+      notify.refused(BLOCKED, c.now)
+
+      notify._reset()
+      notify.unlinked({ session_id = "A" })
+      notify.refused(BLOCKED, c.now)
+
+      assert.equal(4, #notifications())
+    end)
+  end)
 end)

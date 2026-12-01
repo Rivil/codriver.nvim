@@ -1,0 +1,179 @@
+[verify]
+  phase = "unlinked-session-guard"
+  generated_at = 2026-12-01T08:51:09.888538Z
+  verdict = "pass"
+  finalized = true
+  finalized_at = 2026-12-01T08:52:42.228109Z
+  measured_commit = "f40412306129e3b8b6828a0044533168e67b75d3"
+  measured_tree = "fa375bf43696665b481a557e7e58f4eb443d73d7"
+
+[summary]
+  mutation_status = "skipped"
+  measured_on = "local"
+  mutation_score = 0.0
+  mutants_killed = 0
+  mutants_survived = 0
+  mutants_not_covered = 0
+  mutants_no_block = 0
+  mutants_test_gap = 0
+  mutants_in_scope = 0
+  unclassified_in_scope = 0
+  criteria_total = 10
+  criteria_covered = 10
+  criteria_uncovered = 0
+
+[[criterion]]
+  id = "c-1"
+  status = "covered"
+  tests = ["tests/nvim/unlinked_guard_check.lua — c-1 block: navigator Edit/Bash rm deny with UNLINKED_NOTE, git status/Read allow, driver Edit allow", "tests/codriver/hook_decision_spec.lua — 'decides a single matched session exactly as decide() would, for both roles (unlinked_role)'", "tests/nvim/unlinked_e2e_check.lua — real setup()+ensure_server(): deny, driver flip allows, navigator flip denies"]
+  notes = "Real hook subprocess against a live nvim --listen record; parity table spans every decide() shape for both roles."
+
+[[criterion]]
+  id = "c-2"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua — 'puts both the role reason and UNLINKED_NOTE in every deny (c-2)'", "tests/codriver/hook_decision_spec.lua — 'says it is not linked and how to link it'", "tests/nvim/unlinked_guard_check.lua — expect_unlinked_deny asserts UNLINKED_NOTE on every unlinked deny"]
+  notes = "Asserts both halves (role reason substring + note) for every PARITY deny; note text pinned to 'not linked…' and ':CodriverStart'."
+
+[[criterion]]
+  id = "c-3"
+  status = "covered"
+  tests = ["tests/nvim/unlinked_notify_check.lua — scenarios 1-3: three s1 calls notify once, s2 notifies again, driver match notifies once", "tests/codriver/hook_notify_spec.lua — 'notifies once per Claude session_id, at WARN' / 'does not speak again for the same session however much time passes'"]
+  notes = "End-to-end through hook -> RPC -> vim.notify (stubbed vim.notify, not notify.unlinked); zero per-call 'was blocked on' notices."
+
+[[criterion]]
+  id = "c-4"
+  status = "covered"
+  tests = ["tests/nvim/unlinked_guard_check.lua — c-4 block: no records, only a dead-pid record, live record without project_dir all allow", "tests/nvim/unlinked_notify_check.lua — scenario 4: zero notifications", "tests/codriver/hook_unlinked_spec.lua — 'excludes a dead pid without ever calling connectable (c-4)'", "tests/nvim/unlinked_e2e_check.lua — setup() alone and after session.stop() allow"]
+  notes = "Allow (empty stdout), no notification and no message all asserted separately."
+
+[[criterion]]
+  id = "c-5"
+  status = "covered"
+  tests = ["tests/nvim/unlinked_guard_check.lua — 'driver + navigator both containing' denies", "tests/codriver/hook_decision_spec.lua — 'denies Edit under {driver, navigator} in either order' / 'any-deny, not first-match'", "tests/codriver/hook_unlinked_spec.lua — 'returns every live containing record, whatever the scan order (c-5)'"]
+  notes = "End-to-end runs one record order; order independence is pinned at both the matcher and the decision core."
+
+[[criterion]]
+  id = "c-6"
+  status = "covered"
+  tests = ["tests/nvim/unlinked_guard_check.lua — c-6 block: linked driver beside a live navigator allows; linked navigator deny lacks UNLINKED_NOTE; nonexistent / dead-pid / empty / crashed-reused-pid CODRIVER_STATE_FILE fall through to an unlinked deny; deleted record gives indeterminate deny without the note", "tests/codriver/hook_decision_spec.lua — 'never puts UNLINKED_NOTE in a plain decide() reason (c-6 message isolation)'", "tests/nvim/unlinked_notify_check.lua — scenario 5: linked call never notifies"]
+  notes = "Every clause of the criterion has its own scenario, including the post-:CodriverStop indeterminate deny."
+
+[[criterion]]
+  id = "c-7"
+  status = "covered"
+  tests = ["tests/codriver/hook_unlinked_spec.lua — 'matches only on a path-segment boundary' / 'resolves symlinks on both sides: /tmp/x matches /private/tmp/x' / '/ contains everything' / trailing slash", "tests/nvim/unlinked_guard_check.lua — c-7 block: project_dir via symlink and Claude dir via symlink deny; sibling P-old allows"]
+  notes = "Pure boundary cases in busted plus real filesystem symlinks through the hook."
+
+[[criterion]]
+  id = "c-8"
+  status = "covered"
+  tests = ["tests/nvim/unlinked_guard_check.lua — c-8 block: corrupt record and mode-000 record (non-root) with live pid+address allow", "tests/codriver/hook_unlinked_spec.lua — 'never matches an unusable record (c-8)' / 'returns a matched record with an unknown role rather than filtering it as corrupt'", "tests/codriver/hook_decision_spec.lua — 'denies a matched record with an unknown role as indeterminate, with the unlinked note (c-8, c-2)'"]
+  notes = "Both halves: unusable records never match; a parseable matched 'banana' role denies as indeterminate + note."
+
+[[criterion]]
+  id = "c-9"
+  status = "covered"
+  tests = ["tests/nvim/unlinked_guard_check.lua — 'crashed nvim, reused pid': killed nvim's socket + live sleep holding the pid allows", "tests/codriver/hook_unlinked_spec.lua — 'excludes a live pid whose address refuses a connection (c-9)'", "tests/codriver/hook_state_spec.lua — probe() 'reports live=false for a live-pid record whose address refuses a connection (c-9)'"]
+  notes = "Real kill -9'd Neovim and a real reused pid; no faked liveness."
+
+[[criterion]]
+  id = "c-10"
+  status = "covered"
+  tests = ["tests/codriver/hook_state_spec.lua — 'is $XDG_STATE_HOME/codriver whatever NVIM_APPNAME says'", "tests/nvim/unlinked_guard_check.lua — 'record published under NVIM_APPNAME=foo' found by a hook run without it"]
+  notes = "The cross-process check catches a regression to stdpath('state') because the child computes its path under a different appname."
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/decision.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/notify.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/state.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/unlinked.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/init.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/session.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped scripts/codriver-hook.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_decision_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_notify_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_state_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_unlinked_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/session_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/harness.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/harness_selfcheck_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/hook_entrypoint_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/hook_state_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/session_record_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/unlinked_e2e_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/unlinked_guard_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/unlinked_notify_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "mutation skipped: no mutation adapter for .lua — verdict based on criterion coverage alone (10/10 covered; dross test: busted 347/0/0, test-nvim all checks passed)"
+
+[[finding]]
+  severity = "NOTE"
+  text = "scripts/codriver-hook.lua:15-18 header still says every internal failure inside a live session (\"unparsable stdin\") becomes the deny document; since t-7 a read that raises becomes an empty payload decided normally. No decision change in practice (a navigator denies a nil tool, a driver allows everything); the comment is stale (t-7 review round 2)"
+
+[[finding]]
+  severity = "NOTE"
+  text = "decision.decide_unlinked allows when sessions is not a table (t-3 review); unreachable from the hook, which exits before deciding unless match() returned a non-empty table (codriver-hook.lua:255)"
+
+[[finding]]
+  severity = "NOTE"
+  text = "t-1 review FLAG on the init.lua version bump 0.3.3 -> 0.4.1 does not apply: the global versioning rule sets patch = phase ordinal, so phase 1 of v0.4 is 0.4.1"

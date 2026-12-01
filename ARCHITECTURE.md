@@ -41,7 +41,7 @@ extmarks, never as an Edit/Write tool call. Off by default, matching
 - render.M.show — lua/codriver/review/render.lua:20
 - notify.M.received — lua/codriver/review/notify.lua:35
 - claude_settings.M.merge (Stop hook entry) — lua/codriver/hook/claude_settings.lua:33
-- session.arm (Stop hook registration) — lua/codriver/session.lua:75
+- session.arm (Stop hook registration) — lua/codriver/session.lua:83
 
 _introduced ambient-review-on-save · c7c440c_
 
@@ -109,11 +109,13 @@ _introduced handover · 2cc8632_
 ### Headless check suite
 
 Every `tests/nvim/*_check.lua` runs in its own headless nvim against the real
-server, sandboxed so no check can touch a live session's lockfile.
+server, sandboxed so no check — nor any hook subprocess it starts — can touch a
+live session's lockfile, state records or inherited codriver session env.
 
-- harness.setup — tests/nvim/harness.lua:236
+- harness.setup — tests/nvim/harness.lua:273
+- harness.sandbox — tests/nvim/harness.lua:209
 
-_introduced session-bringup · a6d57dd_
+_introduced session-bringup · extended unlinked-session-guard · 617b286_
 
 ### Option resolution
 
@@ -157,13 +159,13 @@ Claude terminal. The read-only Bash allowlist can be extended per-session via
 `:checkhealth codriver` reports the effective allowlist so an addition is
 visible without reading config.
 
-- decision.M.decide — lua/codriver/hook/decision.lua:43
+- decision.M.decide — lua/codriver/hook/decision.lua:178
 - bash.M.allows — lua/codriver/hook/bash.lua:113
 - bash.M.effective_allowlist — lua/codriver/hook/bash.lua:105
-- state.M.probe — lua/codriver/hook/state.lua:45
-- notify.M.refused — lua/codriver/hook/notify.lua:21
+- state.M.probe — lua/codriver/hook/state.lua:154
+- notify.M.refused — lua/codriver/hook/notify.lua:25
 - claude_settings.M.install — lua/codriver/hook/claude_settings.lua:198
-- codriver-hook decide (entrypoint) — scripts/codriver-hook.lua:90
+- codriver-hook decide (entrypoint) — scripts/codriver-hook.lua:228
 - check_bash_allowlist — lua/codriver/health.lua:110
 - enforcement_write_check — tests/nvim/enforcement_write_check.lua:1
 - enforcement_bash_check — tests/nvim/enforcement_bash_check.lua:1
@@ -207,8 +209,8 @@ session, stop clears both the lockfile and the selection autocmds, and every
 preflight re-arms the PreToolUse hook against `getcwd()` while stop clears the
 state file to disarm it.
 
-- session.ensure_server — lua/codriver/session.lua:50
-- session.arm — lua/codriver/session.lua:75
+- session.ensure_server — lua/codriver/session.lua:132
+- session.arm — lua/codriver/session.lua:83
 - session_lifecycle_check — tests/nvim/session_lifecycle_check.lua:90
 - enforcement_launch_check — tests/nvim/enforcement_launch_check.lua:1
 
@@ -285,6 +287,25 @@ no-ops when the role already matches.
 - tasks_check — tests/nvim/tasks_check.lua:1
 
 _introduced task-status-sync · b462008 · extended task-status-sync · 01617ff · extended owner-driven-handover · 27dd440_
+
+### Unlinked session guard
+
+A Claude carrying no live codriver session of its own is held to the current
+role of every live codriver Neovim whose armed project contains its directory —
+most restrictive wins, every refusal says it is unlinked and how to link it,
+each matched Neovim warns once per Claude session — and is left alone when no
+live session matches.
+
+- state.scan — lua/codriver/hook/state.lua:116
+- unlinked.match — lua/codriver/hook/unlinked.lua:82
+- decision.decide_unlinked — lua/codriver/hook/decision.lua:245
+- notify.unlinked — lua/codriver/hook/notify.lua:51
+- session.ensure_server (publishes project_dir) — lua/codriver/session.lua:162
+- codriver-hook unlinked path — scripts/codriver-hook.lua:244
+- notify_unlinked — scripts/codriver-hook.lua:139
+- unlinked_e2e_check — tests/nvim/unlinked_e2e_check.lua:1
+
+_introduced unlinked-session-guard · 0a05b69_
 
 ### Untracked session notice
 

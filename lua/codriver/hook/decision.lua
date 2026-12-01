@@ -226,4 +226,34 @@ function M.decide(payload, session, ctx)
   return navigator_deny(("%s is not on the navigator's tool allowlist"):format(tostring(tool)))
 end
 
+---Appended to every refusal of an unlinked Claude (c-2): it is enforced under a
+---codriver session it was never started from, so the role reason alone would
+---leave it guessing why. Exported so the hook's mirrored fallback text can be
+---asserted against it verbatim.
+M.UNLINKED_NOTE = "codriver: this Claude is not linked to the live codriver session for this project, "
+  .. "so it is held to that session's role. To link it, start Claude from :CodriverStart in that Neovim."
+
+---Decide a call from a Claude carrying no live codriver session of its own,
+---against every live session whose project contains it (c-1, c-5). Each
+---session is decided exactly as a linked Claude would be (unlinked_role); the
+---call is denied if any of them denies it — order-independent, so no pid or
+---scan order can pick the permissive one. No sessions at all is no guard (c-4).
+---@param payload { tool: string, tool_input: table? }
+---@param sessions table[] probe-shaped sessions from codriver.hook.unlinked.match()
+---@param ctx { project_root: string?, cwd: string?, realpath: function? }?
+---@return { permission: "allow"|"deny", reason: string? }
+function M.decide_unlinked(payload, sessions, ctx)
+  if type(sessions) ~= "table" then
+    return { permission = "allow" }
+  end
+
+  for _, session in ipairs(sessions) do
+    local verdict = M.decide(payload, session, ctx)
+    if verdict.permission == "deny" then
+      return { permission = "deny", reason = verdict.reason .. " " .. M.UNLINKED_NOTE }
+    end
+  end
+  return { permission = "allow" }
+end
+
 return M
