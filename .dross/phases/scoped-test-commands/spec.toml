@@ -1,0 +1,106 @@
+[phase]
+  id = "scoped-test-commands"
+  title = "scoped-test-commands"
+  milestone = "v0.4"
+
+[[criteria]]
+  id = "c-1"
+  text = "A scoped entry is allowed for a navigator whose session project is (or is inside) one of its `projects`, and refused in every other project."
+
+[[criteria]]
+  id = "c-2"
+  text = "A plain-string entry, and today's single-string opts.test_command, are allowed in every project."
+
+[[criteria]]
+  id = "c-3"
+  text = "Refusing an out-of-scope test command says it is scoped to other projects, not just 'not on the allowlist'."
+
+[[criteria]]
+  id = "c-4"
+  text = "`projects` paths have `~` and symlinks resolved before matching, with a segment boundary: `~/dev/foo` never matches `~/dev/foo-bar`."
+
+[[criteria]]
+  id = "c-5"
+  text = "The navigator prompt context lists only the test commands runnable in this project."
+
+[[criteria]]
+  id = "c-6"
+  text = "A malformed file or entry is reported at setup() naming what's wrong; a missing file is not an error."
+
+[[criteria]]
+  id = "c-7"
+  text = "The navigator can never write the test-commands file, even when a write_allow entry covers its path."
+
+[[criteria]]
+  id = "c-8"
+  text = "`:checkhealth codriver` reports the test-commands file path, each entry, and whether it applies in the current project."
+
+[[criteria]]
+  id = "c-9"
+  text = "An entry with `projects = {}` is rejected as malformed, never treated as allowed everywhere."
+
+[[criteria]]
+  id = "c-10"
+  text = "An unlinked Claude matched to a live session gets the same project-scoped test commands as a linked one, and a scoped entry is refused when no session project is known."
+
+[[criteria]]
+  id = "c-11"
+  text = "A command listed in several entries is allowed when any one of them permits it here, whatever the entry order."
+
+[[decisions]]
+  key = "entry_shape"
+  choice = "test_commands.lua returns a list; each entry is a plain string (allowed everywhere) or `{ command = \"...\", projects = { \"~/dir\", ... } }` (allowed only inside those projects). opts.test_command stays a single string and merges with the file's entries."
+  why = "Keeps today's single-string config working while letting a command be pinned to the projects it belongs to."
+  locked = true
+  reversibility = "one-way"
+  confirmed = "sha256:9890ae4b30c34ee39c2f0dd32d58e792d86b99cd5688f44e470249d631307eaf"
+
+[[decisions]]
+  key = "source_file"
+  choice = "Scoped test commands live in `$XDG_CONFIG_HOME/codriver/test_commands.lua` (`~/.config/codriver/` when XDG_CONFIG_HOME is unset or relative), NVIM_APPNAME-independent; opts may override the path."
+  why = "A file inside a repo would let a clone, or the navigator via .dross/ or write_allow, allowlist its own commands. Chosen over reading dross's runtime.test_command."
+  locked = true
+  reversibility = "one-way"
+  confirmed = "sha256:a0ce99a053c21dbe7480c8571ced8031f2399f14ace5ee35978fa528e3fe736f"
+
+[[decisions]]
+  key = "malformed_file"
+  choice = "A broken file (syntax error, wrong type, bad entry) raises a vim.notify ERROR naming the problem and loads no entries from it; setup() and enforcement still run, and opts.test_command still applies."
+  why = "Fails closed without leaving the plugin half-initialised: a throw in setup() before the state record is published could leave the navigator unenforced."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "reload_timing"
+  choice = "The file is read at setup() and again at each :CodriverStart; edits apply on the next session start, not live."
+  why = "The session project a scoped entry matches against is only known at :CodriverStart; no per-call file I/O or user-file execution in the hook."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "file_evaluation"
+  choice = "test_commands.lua is loaded data-only with an empty environment: it must `return { ... }` of literals; touching any global (os, require, vim) makes it malformed."
+  why = "Nothing in the file can run code; the file is a list of permissions, not a script."
+  locked = true
+  reversibility = "one-way"
+  confirmed = "sha256:f8fe04529a919526d87372be60203ece96de19b700dbe85948a6878367363145"
+
+[[edges]]
+  class = "empty"
+  outcome = "covered"
+  criteria = ["c-6", "c-9"]
+
+[[edges]]
+  class = "adjacency"
+  outcome = "covered"
+  criteria = ["c-10"]
+
+[[edges]]
+  class = "ordering"
+  outcome = "covered"
+  criteria = ["c-11"]
+
+[[deferred]]
+  text = "Project-scoped bash_allow: limit extra heads/git subcommands to listed projects, as test commands now are."
+  why = "Outside the milestone criterion; would need a second file format or moving bash_allow out of opts, widening the one-way test_commands.lua format."
+  target = "external-terminal-tmux"
