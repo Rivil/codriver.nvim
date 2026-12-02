@@ -52,7 +52,7 @@ bash.runnable_examples(test_command, bash_allow): each allowed head, one `git <s
   covers = ["c-1", "c-2", "c-3", "c-8"]
   depends_on = ["t-1"]
   test_contract = ["real hook subprocess, real sandbox dirs: Write to <dirname(transcript_path)>/memory/MEMORY.md prints nothing (allowed) for all four write tools, including before memory/ exists", "the same payload without transcript_path prints a deny — ctx wiring that drops transcript_path fails the allow cases, one that fails open fails this", "a real symlink memory/out -> sandbox repo, memory/../x.jsonl, a second slug's memory/ and $CLAUDE_CONFIG_DIR/settings.json each print a deny document and leave the target sha256-identical", "write_allow {\"notes\"} with a real notes/link -> outside dir denies notes/link/x.lua and <project>/notes/../lua/x.lua", "c-8: project at \"my.proj_ñ dir\", CLAUDE_CONFIG_DIR containing a space; a transcript under the non-derivable slug \"zz-unrelated\" gets its memory/ allowed while the memory/ a cwd-based slug derivation would produce is denied — re-deriving the slug fails this", "unlinked path (no CODRIVER_STATE_FILE, live navigator record for the project): the memory write allows, the other-slug write denies with UNLINKED_NOTE in the reason", "driver role still allows a write to lua/x.lua", "a record whose pid is alive but whose address refuses a connection resolves unlinked, not linked", "a mode-000 state dir resolves \"none\" and the hook exits 0 with no output, as today", "enforcement_liveness_check, enforcement_write_check, enforcement_bash_check, unlinked_guard_check and unlinked_e2e_check stay green with no edits to those files — an extraction that changes resolution fails one of them", "CLAUDE_CONFIG_DIR reached through a real symlink (and the macOS /var -> /private/var sandbox): a Write to <dirname(transcript_path)>/memory/x.md as Claude sends it, unresolved, prints nothing — an unresolved memory root fails this"]
-  status = "pending"
+  status = "done"
 
   [[task.preconditions]]
     run = "mise run test-nvim"
@@ -69,7 +69,7 @@ Unlinked: candidates from the union of matched sessions, each kept only if decis
   covers = ["c-4", "c-5", "c-10"]
   depends_on = ["t-1", "t-2"]
   test_contract = ["nil / kind \"none\" returns nil (c-7 at the pure layer)", "driver text contains \"driver\" and \"no write restrictions\" and contains no \".dross\", no memory path, no write_allow entry and no command list", "navigator text names \"navigator\"; every backticked path in its Writes section joined with /probe.md makes decision.decide allow, and the listed exclusions (.dross/gate/, .dross/local.toml) are named and deny", "for every t-1 corpus path decide allows, some listed location covers it — a root allowed but not rendered fails this, as does one rendered but denied", "every backticked command, and every `dross <group>` / `dross <group> <verb>` expanded from the compact dross lines, passes bash.evaluate(cmd, test_command, bash_allow); test_command appears verbatim", "no runnable span equals \"git\", \"dross execute\", \"dross gate\" or \"dross task status\"", "with ctx.transcript_path nil the memory dir is neither listed nor allowed", "paths containing spaces, \"é\" or \"日本\" render verbatim", "role \"banana\" / nil does not raise, says the role could not be determined and every tool call is refused, and lists nothing", "unlinked {nav A{notes}, nav B{notes/sub, docs}, driver C}: names \"navigator\", lists notes/sub but not notes or docs, every listed path/command is allowed by decide_unlinked, and contains \":CodriverStart\"", "unlinked navigators with different test_commands list no test command", "unlinked set containing any unknown-role session (e.g. {nav, \"banana\"}): text says the role could not be determined and every tool call is refused, lists nothing, and carries the :CodriverStart note — never \"navigator\" with empty lists", "unlinked all-driver set {driver, driver}: driver text (\"no write restrictions\", no list) plus the :CodriverStart note"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-6"
@@ -80,7 +80,7 @@ Unlinked: candidates from the union of matched sessions, each kept only if decis
   covers = ["c-4", "c-6", "c-7"]
   depends_on = ["t-4", "t-5"]
   test_contract = ["linked navigator: stdout decodes as one JSON doc with hookEventName \"UserPromptSubmit\" and additionalContext naming \"navigator\", exit 0; a driver record gives the driver text", "c-7: no record / no CODRIVER_STATE_FILE / no matching scan entry, a dead-pid record, and unparsable stdin each print \"\" and exit 0", "a mode-000 state dir and build() raising via a corrupt record exit 0, never 2 (exit 2 blocks the prompt), and stdout never contains \"\\\"decision\\\"\" or \"block\"", "unlinked (no CODRIVER_STATE_FILE, live matching navigator record): navigator context plus the :CodriverStart note", "prompt_role_flip_check, real setup() in-process: :CodriverHandover -> the next run_prompt_hook names \"driver\"; :CodriverTakeback -> the next names \"navigator\"; no re-setup between runs — any role caching fails this (c-6)"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-8"
@@ -90,7 +90,7 @@ Unlinked: candidates from the union of matched sessions, each kept only if decis
   description = "arm() gains a third install() of scripts/codriver-prompt-hook.lua under \"UserPromptSubmit\", after the script exists (t-6). Install counts are asserted in tests/nvim/hook_settings_check.lua and the session_spec fake as well as hook_install_check."
   covers = ["c-9"]
   test_contract = ["session_spec: each ensure_server() makes three installs, the third with hook_event \"UserPromptSubmit\" and a command matching \"^nvim %-%-clean %-l .*/scripts/codriver%-prompt%-hook%.lua$\"; the existing two-install assertions are updated to three, not deleted", "hook_install_check: real :CodriverStart records three installs before terminal.open and settings.local.json holds exactly one UserPromptSubmit entry, beside a pre-seeded user UserPromptSubmit entry that survives — its current exactly-two assertion goes red otherwise", "the registered UserPromptSubmit command names a script path that exists on disk — registering before t-6 or a misspelt name fails this"]
-  status = "pending"
+  status = "done"
   depends_on = ["t-3", "t-6"]
 
 [[task]]
@@ -105,7 +105,7 @@ README documents memory-dir writes, write_allow matching the resolved target, an
   covers = ["c-3", "c-5", "c-8", "c-9", "c-10"]
   depends_on = ["t-4", "t-6", "t-8"]
   test_contract = ["the UserPromptSubmit command read back after arm() names a script path that exists, and running it yields navigator context — a wrong registered path or name fails here, not in production", "the user's own UserPromptSubmit entry is still present after arm() (c-9 on real disk)", "every listed write location: run_hook Write <loc>/parity-probe.md prints nothing (c-5); every listed command: run_hook Bash prints nothing (c-10) — listing/enforcement drift between the two processes fails here", "in the special-char project with transcript_path <sandbox>/claude/projects/<slug>/s1.jsonl the memory write and a .dross/plan.md write allow, and the context lists that exact memory path (c-8)", "readme_spec fails unless README names Claude's memory directory as navigator-writable, states write_allow matches the resolved target (naming `..` and symlinks), and states every prompt in a live session carries the current role", "readme_spec fails while either stale claim remains: it strips Lua comment markers and collapses whitespace before searching, so \"nothing is writable while navigator\" wrapped across README.md:101-102 is caught, and \"can read and advise but not write\" (README.md:140) is caught — both phrasings match on the unchanged README, so this fails today"]
-  status = "pending"
+  status = "done"
 
   [[task.preconditions]]
     run = "mise run test-nvim"
