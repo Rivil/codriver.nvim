@@ -5,11 +5,12 @@ local M = {}
 -- them and needs real filesystem primitives, so it lives here but is only
 -- exercised headlessly (tests/nvim/hook_settings_check.lua).
 
--- codriver-hook.lua (PreToolUse) and codriver-review-hook.lua (Stop) are
--- both codriver's own — checked as two markers, not one pattern, since
--- "codriver%-hook%.lua" does not appear as a substring of
--- "codriver-review-hook.lua" (there is a "review-" in between).
-local HOOK_MARKERS = { "codriver%-hook%.lua", "codriver%-review%-hook%.lua" }
+-- codriver-hook.lua (PreToolUse), codriver-review-hook.lua (Stop) and
+-- codriver-prompt-hook.lua (UserPromptSubmit) are all codriver's own —
+-- checked as separate markers, not one pattern, since "codriver%-hook%.lua"
+-- is not a substring of either of the others. A user command that merely
+-- mentions codriver ("codriver-notes.sh") matches none of them.
+local HOOK_MARKERS = { "codriver%-hook%.lua", "codriver%-review%-hook%.lua", "codriver%-prompt%-hook%.lua" }
 
 ---True when `entry` is a hook entry codriver itself registered, identified
 ---by the hook script's basename rather than a full command match — a moved
@@ -79,21 +80,35 @@ function M.merge(existing, command, hook_event)
   return doc
 end
 
--- Key paths (dot-joined, array indices skipped) whose value must render as a
--- JSON array even when empty. vim.json / a generic "does it look like a
--- sequence" check cannot tell an empty array from an empty object apart, so
--- the settings schema's known array-shaped keys are named explicitly here.
+-- Key paths (dot-joined) whose value must render as a JSON array even when
+-- empty. vim.json / a generic "does it look like a sequence" check cannot tell
+-- an empty array from an empty object apart, so the settings schema's known
+-- array-shaped keys are named explicitly here. Hook arrays are covered by a
+-- rule instead (is_hook_array_path), so a hook event codriver never heard of
+-- keeps its shape too.
 local ARRAY_TYPE_PATHS = {
   ["permissions.allow"] = true,
   ["permissions.deny"] = true,
   ["permissions.ask"] = true,
-  ["hooks.PreToolUse"] = true,
-  ["hooks.PostToolUse"] = true,
-  ["hooks.Stop"] = true,
-  ["hooks.PreToolUse.hooks"] = true,
-  ["hooks.PostToolUse.hooks"] = true,
-  ["hooks.Stop.hooks"] = true,
 }
+
+-- The path segment standing for "an element of the enclosing array", so a
+-- key inside an array item is told apart from a key of the array's parent.
+local ITEM = "[]"
+
+---hooks.<AnyEvent> and hooks.<AnyEvent>[i].hooks are arrays in Claude
+---Code's settings schema, for every event.
+---@param type_path string[]
+---@return boolean
+local function is_hook_array_path(type_path)
+  if type_path[1] ~= "hooks" then
+    return false
+  end
+  if #type_path == 2 then
+    return true
+  end
+  return #type_path == 4 and type_path[3] == ITEM and type_path[4] == "hooks"
+end
 
 local INDENT = "  "
 
@@ -150,13 +165,14 @@ end
 
 local encode_value, encode_array, encode_object
 
-encode_array = function(items, level)
+encode_array = function(items, level, type_path)
   if #items == 0 then
     return "[]"
   end
+  local item_path = child_path(type_path, ITEM)
   local lines = {}
   for _, item in ipairs(items) do
-    table.insert(lines, indent(level + 1) .. encode_value(item, level + 1, {}))
+    table.insert(lines, indent(level + 1) .. encode_value(item, level + 1, item_path))
   end
   return "[\n" .. table.concat(lines, ",\n") .. "\n" .. indent(level) .. "]"
 end
@@ -190,15 +206,14 @@ encode_value = function(value, level, type_path)
   elseif t == "string" then
     return json_string(value)
   elseif t == "table" then
-    local forced = ARRAY_TYPE_PATHS[table.concat(type_path, ".")]
-    local as_array
-    if forced ~= nil then
-      as_array = forced
-    else
-      as_array = is_array_like(value)
+    local as_array = is_array_like(value)
+    -- A schema array path only decides the empty case: a non-empty object
+    -- there still encodes as an object, so no key is ever dropped.
+    if next(value) == nil and (ARRAY_TYPE_PATHS[table.concat(type_path, ".")] or is_hook_array_path(type_path)) then
+      as_array = true
     end
     if as_array then
-      return encode_array(value, level)
+      return encode_array(value, level, type_path)
     end
     return encode_object(value, level, type_path)
   end

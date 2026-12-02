@@ -194,6 +194,21 @@ function M.run_hook(payload, env)
   return { code = result.code, stdout = result.stdout, stderr = result.stderr }
 end
 
+---Run the UserPromptSubmit hook (`nvim --clean -l
+---<repo>/scripts/codriver-prompt-hook.lua`) against `payload`, JSON-encoded
+---onto its stdin, or against `payload` verbatim when it is a string — so a
+---check can feed it bytes that do not parse.
+---@param payload table|string
+---@param env table|nil merged over the inherited environment, see M.run
+---@return { code: integer, stdout: string, stderr: string }
+function M.run_prompt_hook(payload, env)
+  local result = M.run({ "nvim", "--clean", "-l", M.repo_root .. "/scripts/codriver-prompt-hook.lua" }, {
+    env = env,
+    stdin = type(payload) == "string" and payload or vim.json.encode(payload),
+  })
+  return { code = result.code, stdout = result.stdout, stderr = result.stderr }
+end
+
 ---Lockfiles currently in the sandboxed lock directory.
 ---@return string[]
 function M.lock_files()

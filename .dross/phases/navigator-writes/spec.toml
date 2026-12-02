@@ -1,0 +1,86 @@
+new = ["rel/x.jsonl", "memory/x.md", "../settings.json", "codriver-notes.sh", "x.jsonl", ".dross/plan.md"]
+
+[phase]
+  id = "navigator-writes"
+  title = "navigator-writes"
+  milestone = "v0.4"
+
+[[criteria]]
+  id = "c-1"
+  text = "While Claude is navigator, a Write/Edit/MultiEdit/NotebookEdit call targeting a file under Claude's memory directory for this project is allowed."
+
+[[criteria]]
+  id = "c-2"
+  text = "While navigator, a write that resolves outside this project's memory directory is denied: escaping via `..` or a symlink, another project's memory directory, or any other path under ~/.claude (settings, transcripts)."
+
+[[criteria]]
+  id = "c-3"
+  text = "A write_allow entry matches only the resolved target path: a write to notes/../lua/x.lua, or through a symlink under notes/ pointing elsewhere, is denied while navigator."
+
+[[criteria]]
+  id = "c-4"
+  text = "Every user prompt submitted to a Claude in a live codriver session carries codriver-added context naming its current role (navigator or driver)."
+
+[[criteria]]
+  id = "c-5"
+  text = "While navigator, that prompt context lists what it may write: .dross/ (excluding gate/ and local.toml), this project's memory directory, and each write_allow entry. Every listed location is one the hook allows, and every location the hook allows is listed."
+
+[[criteria]]
+  id = "c-6"
+  text = "The prompt context reflects the role at the moment the prompt is submitted: the first prompt after :CodriverHandover or :CodriverTakeback names the new role."
+
+[[criteria]]
+  id = "c-7"
+  text = "With no live codriver session for the project, a submitted prompt gets no codriver context and passes through unchanged."
+
+[[criteria]]
+  id = "c-8"
+  text = "The memory directory codriver allows is the one Claude itself writes to for this project, including when the project path contains `.`, `_`, spaces or non-ASCII characters."
+
+[[criteria]]
+  id = "c-9"
+  text = "Registering codriver's prompt hook leaves every non-codriver hook in settings.local.json intact, including the user's own UserPromptSubmit entries."
+
+[[criteria]]
+  id = "c-10"
+  text = "While navigator, the prompt context also states which shell commands it may run: read-only search/read/git commands, the configured test command(s), and the dross planning calls. A command the context presents as runnable is not refused by the hook."
+
+[[decisions]]
+  key = "unlinked_prompt_context"
+  choice = "An unlinked Claude matched to a live session gets that session's role context (most restrictive when several match), plus a note that it is not linked and to start Claude from :CodriverStart."
+  why = "It is already held to that role by the unlinked guard; telling it up front beats learning the rules from its first refusal."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "memory_dir_source"
+  choice = "This project's memory directory is `<parent dir of payload.transcript_path>/memory`; codriver does not re-derive Claude's slug."
+  why = "Claude computed that path, so the slug rule, long-path hash, CLAUDE_CONFIG_DIR and CLAUDE_CODE_PROJECT_DIR_NAME come for free. Docs conflict on git-root vs cwd keying; a mismatch fails closed (memory write denied)."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "driver_context"
+  choice = "Driver prompt context names the driver role and says codriver places no write restrictions; it lists no allowlist."
+  why = "Nothing is restricted in driver, so a list would be noise; the role name alone satisfies c-4."
+  reversibility = "reversible"
+
+[[edges]]
+  class = "boundary"
+  outcome = "covered"
+  criteria = ["c-2"]
+
+[[edges]]
+  class = "encoding"
+  outcome = "covered"
+  criteria = ["c-8"]
+
+[[edges]]
+  class = "adjacency"
+  outcome = "covered"
+  criteria = ["c-9"]
+
+[[deferred]]
+  text = "Follow Claude's memory directory when it is not beside the transcript: an `autoMemoryDirectory` relocation, or git-root keying when Claude is launched in a subdirectory."
+  why = "Needs reading Claude settings at every scope and resolving git roots; memory_dir_source fails closed meanwhile."
+  target = "external-terminal-tmux"

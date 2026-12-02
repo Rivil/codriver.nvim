@@ -118,6 +118,44 @@ local VERB_POLICY = {
   },
 }
 
+---@param set table<string, any>
+---@return string[]
+local function sorted_keys(set)
+  local out = {}
+  for key in pairs(set) do
+    table.insert(out, key)
+  end
+  table.sort(out)
+  return out
+end
+
+---What the navigator may run, built from the same tables evaluate() reads:
+---`groups` are allowed whole (any verb), `verbs[group]` lists the exact
+---verbs of a per-verb group. A per-verb group never appears in `groups` —
+---listing `task` bare would present `dross task status` as runnable.
+---@return { groups: string[], verbs: table<string, string[]> }
+function M.allowed_calls()
+  local verbs = {}
+  for group, policy in pairs(VERB_POLICY) do
+    verbs[group] = sorted_keys(policy.allow)
+  end
+  return { groups = sorted_keys(GROUP_ALLOW), verbs = verbs }
+end
+
+---What stays refused while navigator by name: whole groups, and the denied
+---verbs of each per-verb group.
+---@return { groups: string[], verbs: table<string, string[]> }
+function M.driver_only()
+  local verbs = {}
+  for group, policy in pairs(VERB_POLICY) do
+    local denied = sorted_keys(policy.deny)
+    if #denied > 0 then
+      verbs[group] = denied
+    end
+  end
+  return { groups = sorted_keys(GROUP_DENY), verbs = verbs }
+end
+
 -- The brief's list, plus a lone `&` (background) and CR: either one
 -- separates commands just as well as `;`.
 local METACHARS = { ";", "&", "|", "`", "$(", ">", "<", "\n", "\r" }

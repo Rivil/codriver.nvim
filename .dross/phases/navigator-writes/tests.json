@@ -1,0 +1,548 @@
+{
+  "phase": "navigator-writes",
+  "generated_at": "2026-12-02T16:21:33.719135Z",
+  "languages": null,
+  "skipped": [
+    {
+      "file": "README.md",
+      "reason": "no mutation adapter for .md"
+    },
+    {
+      "file": "lua/codriver/hook/bash.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "lua/codriver/hook/claude_settings.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "lua/codriver/hook/decision.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "lua/codriver/hook/dross_policy.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "lua/codriver/hook/live.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "lua/codriver/hook/prompt_context.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "lua/codriver/init.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "lua/codriver/session.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "scripts/codriver-hook.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "scripts/codriver-prompt-hook.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/fixtures/write_corpus.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/hook_bash_spec.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/hook_claude_settings_spec.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/hook_decision_spec.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/hook_prompt_context_spec.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/readme_spec.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/session_spec.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/nvim/enforcement_memory_check.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/nvim/harness.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/nvim/hook_install_check.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/nvim/navigator_parity_check.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/nvim/prompt_hook_check.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/nvim/prompt_role_flip_check.lua",
+      "reason": "no mutation adapter for .lua"
+    }
+  ],
+  "scope": {
+    "files": [
+      ".dross/phases/navigator-writes/REVIEW.md",
+      ".dross/phases/navigator-writes/REVIEW.round1.md",
+      ".dross/phases/navigator-writes/changes.json",
+      ".dross/phases/navigator-writes/panel/mvp.md",
+      ".dross/phases/navigator-writes/panel/risk.md",
+      ".dross/phases/navigator-writes/panel/synthesis.md",
+      ".dross/phases/navigator-writes/panel/verification.md",
+      ".dross/phases/navigator-writes/plan.toml",
+      ".dross/phases/navigator-writes/spec.toml",
+      ".dross/project.toml",
+      "README.md",
+      "lua/codriver/hook/bash.lua",
+      "lua/codriver/hook/claude_settings.lua",
+      "lua/codriver/hook/decision.lua",
+      "lua/codriver/hook/dross_policy.lua",
+      "lua/codriver/hook/live.lua",
+      "lua/codriver/hook/prompt_context.lua",
+      "lua/codriver/init.lua",
+      "lua/codriver/session.lua",
+      "scripts/codriver-hook.lua",
+      "scripts/codriver-prompt-hook.lua",
+      "tests/codriver/fixtures/write_corpus.lua",
+      "tests/codriver/hook_bash_spec.lua",
+      "tests/codriver/hook_claude_settings_spec.lua",
+      "tests/codriver/hook_decision_spec.lua",
+      "tests/codriver/hook_prompt_context_spec.lua",
+      "tests/codriver/readme_spec.lua",
+      "tests/codriver/session_spec.lua",
+      "tests/nvim/enforcement_memory_check.lua",
+      "tests/nvim/harness.lua",
+      "tests/nvim/hook_install_check.lua",
+      "tests/nvim/navigator_parity_check.lua",
+      "tests/nvim/prompt_hook_check.lua",
+      "tests/nvim/prompt_role_flip_check.lua"
+    ],
+    "hunks": {
+      ".dross/phases/navigator-writes/REVIEW.md": [
+        {
+          "start": 1,
+          "end": 35
+        }
+      ],
+      ".dross/phases/navigator-writes/REVIEW.round1.md": [
+        {
+          "start": 1,
+          "end": 34
+        }
+      ],
+      ".dross/phases/navigator-writes/changes.json": [
+        {
+          "start": 1,
+          "end": 418
+        }
+      ],
+      ".dross/phases/navigator-writes/panel/mvp.md": [
+        {
+          "start": 1,
+          "end": 136
+        }
+      ],
+      ".dross/phases/navigator-writes/panel/risk.md": [
+        {
+          "start": 1,
+          "end": 269
+        }
+      ],
+      ".dross/phases/navigator-writes/panel/synthesis.md": [
+        {
+          "start": 1,
+          "end": 379
+        }
+      ],
+      ".dross/phases/navigator-writes/panel/verification.md": [
+        {
+          "start": 1,
+          "end": 143
+        }
+      ],
+      ".dross/phases/navigator-writes/plan.toml": [
+        {
+          "start": 1,
+          "end": 111
+        }
+      ],
+      ".dross/phases/navigator-writes/spec.toml": [
+        {
+          "start": 1,
+          "end": 86
+        }
+      ],
+      ".dross/project.toml": [
+        {
+          "start": 3,
+          "end": 3
+        }
+      ],
+      "README.md": [
+        {
+          "start": 25,
+          "end": 27
+        },
+        {
+          "start": 101,
+          "end": 103
+        },
+        {
+          "start": 105,
+          "end": 106
+        },
+        {
+          "start": 144,
+          "end": 148
+        },
+        {
+          "start": 154,
+          "end": 160
+        }
+      ],
+      "lua/codriver/hook/bash.lua": [
+        {
+          "start": 241,
+          "end": 302
+        }
+      ],
+      "lua/codriver/hook/claude_settings.lua": [
+        {
+          "start": 8,
+          "end": 13
+        },
+        {
+          "start": 83,
+          "end": 88
+        },
+        {
+          "start": 95,
+          "end": 112
+        },
+        {
+          "start": 168,
+          "end": 168
+        },
+        {
+          "start": 172,
+          "end": 172
+        },
+        {
+          "start": 175,
+          "end": 175
+        },
+        {
+          "start": 209,
+          "end": 213
+        },
+        {
+          "start": 216,
+          "end": 216
+        }
+      ],
+      "lua/codriver/hook/decision.lua": [
+        {
+          "start": 122,
+          "end": 259
+        },
+        {
+          "start": 261,
+          "end": 262
+        },
+        {
+          "start": 264,
+          "end": 266
+        },
+        {
+          "start": 268,
+          "end": 270
+        },
+        {
+          "start": 272,
+          "end": 274
+        },
+        {
+          "start": 276,
+          "end": 280
+        },
+        {
+          "start": 282,
+          "end": 282
+        },
+        {
+          "start": 284,
+          "end": 284
+        },
+        {
+          "start": 291,
+          "end": 292
+        },
+        {
+          "start": 295,
+          "end": 295
+        },
+        {
+          "start": 326,
+          "end": 326
+        }
+      ],
+      "lua/codriver/hook/dross_policy.lua": [
+        {
+          "start": 121,
+          "end": 158
+        }
+      ],
+      "lua/codriver/hook/live.lua": [
+        {
+          "start": 1,
+          "end": 157
+        }
+      ],
+      "lua/codriver/hook/prompt_context.lua": [
+        {
+          "start": 1,
+          "end": 332
+        }
+      ],
+      "lua/codriver/init.lua": [
+        {
+          "start": 20,
+          "end": 20
+        }
+      ],
+      "lua/codriver/session.lua": [
+        {
+          "start": 73,
+          "end": 79
+        },
+        {
+          "start": 85,
+          "end": 86
+        },
+        {
+          "start": 112,
+          "end": 114
+        }
+      ],
+      "scripts/codriver-hook.lua": [
+        {
+          "start": 26,
+          "end": 27
+        },
+        {
+          "start": 33,
+          "end": 46
+        },
+        {
+          "start": 122,
+          "end": 122
+        },
+        {
+          "start": 147,
+          "end": 157
+        },
+        {
+          "start": 159,
+          "end": 159
+        },
+        {
+          "start": 161,
+          "end": 165
+        },
+        {
+          "start": 179,
+          "end": 180
+        },
+        {
+          "start": 183,
+          "end": 183
+        }
+      ],
+      "scripts/codriver-prompt-hook.lua": [
+        {
+          "start": 1,
+          "end": 55
+        }
+      ],
+      "tests/codriver/fixtures/write_corpus.lua": [
+        {
+          "start": 1,
+          "end": 75
+        }
+      ],
+      "tests/codriver/hook_bash_spec.lua": [
+        {
+          "start": 306,
+          "end": 442
+        }
+      ],
+      "tests/codriver/hook_claude_settings_spec.lua": [
+        {
+          "start": 103,
+          "end": 103
+        },
+        {
+          "start": 148,
+          "end": 262
+        }
+      ],
+      "tests/codriver/hook_decision_spec.lua": [
+        {
+          "start": 182,
+          "end": 189
+        },
+        {
+          "start": 192,
+          "end": 192
+        },
+        {
+          "start": 198,
+          "end": 198
+        },
+        {
+          "start": 206,
+          "end": 206
+        },
+        {
+          "start": 212,
+          "end": 212
+        },
+        {
+          "start": 218,
+          "end": 221
+        },
+        {
+          "start": 227,
+          "end": 227
+        },
+        {
+          "start": 454,
+          "end": 679
+        }
+      ],
+      "tests/codriver/hook_prompt_context_spec.lua": [
+        {
+          "start": 1,
+          "end": 350
+        }
+      ],
+      "tests/codriver/readme_spec.lua": [
+        {
+          "start": 78,
+          "end": 111
+        }
+      ],
+      "tests/codriver/session_spec.lua": [
+        {
+          "start": 221,
+          "end": 224
+        },
+        {
+          "start": 242,
+          "end": 242
+        },
+        {
+          "start": 252,
+          "end": 265
+        },
+        {
+          "start": 273,
+          "end": 277
+        },
+        {
+          "start": 318,
+          "end": 324
+        },
+        {
+          "start": 336,
+          "end": 336
+        },
+        {
+          "start": 509,
+          "end": 509
+        }
+      ],
+      "tests/nvim/enforcement_memory_check.lua": [
+        {
+          "start": 1,
+          "end": 314
+        }
+      ],
+      "tests/nvim/harness.lua": [
+        {
+          "start": 193,
+          "end": 207
+        }
+      ],
+      "tests/nvim/hook_install_check.lua": [
+        {
+          "start": 44,
+          "end": 64
+        },
+        {
+          "start": 98,
+          "end": 98
+        },
+        {
+          "start": 101,
+          "end": 103
+        },
+        {
+          "start": 150,
+          "end": 177
+        },
+        {
+          "start": 193,
+          "end": 195
+        },
+        {
+          "start": 236,
+          "end": 237
+        }
+      ],
+      "tests/nvim/navigator_parity_check.lua": [
+        {
+          "start": 1,
+          "end": 251
+        }
+      ],
+      "tests/nvim/prompt_hook_check.lua": [
+        {
+          "start": 1,
+          "end": 182
+        }
+      ],
+      "tests/nvim/prompt_role_flip_check.lua": [
+        {
+          "start": 1,
+          "end": 79
+        }
+      ]
+    },
+    "base": "5df8148a33df8c20453ba6b8c7be74f6d808230b",
+    "source": "git+changes"
+  },
+  "measured_on": "local",
+  "measured_commit": "d1a4abaa4581e80a44915778634355ed87d067a4",
+  "measured_tree": "8eed2e8b02c326bba2e0ecbdb7110cc7ff371ef6"
+}

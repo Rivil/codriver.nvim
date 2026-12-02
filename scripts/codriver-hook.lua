@@ -23,11 +23,26 @@
 -- pointing at a Neovim that is gone — is unlinked: it is held to every live
 -- codriver session whose project contains it (unlinked_role, c-1), and allowed
 -- only when there is none (c-4). There is deliberately no switch to skip that
--- (no_opt_out).
+-- (no_opt_out). Which of the two applies is resolved by codriver.hook.live,
+-- shared with the prompt hook so both read sessions the same way.
 
 local script = vim.fn.resolve(debug.getinfo(1, "S").source:sub(2))
 local plugin_root = vim.fn.fnamemodify(script, ":p:h:h")
 package.path = plugin_root .. "/lua/?.lua;" .. plugin_root .. "/lua/?/init.lua;" .. package.path
+
+-- A live.lua that will not load resolves no session: fail open, as a state dir
+-- that cannot be read always has. The stub keeps every later call well-formed.
+local ok_live, live = pcall(require, "codriver.hook.live")
+if not ok_live or type(live) ~= "table" then
+  live = {
+    rpc_channel = function()
+      return nil
+    end,
+    resolve = function()
+      return { kind = "none", sessions = {}, ctx = {} }
+    end,
+  }
+end
 
 -- Mirrors codriver.hook.decision's own indeterminate-role reason: an internal
 -- error inside a live session is, from Claude's side, indistinguishable from
@@ -88,41 +103,6 @@ local function emit_deny(reason)
   }))
 end
 
----An RPC channel to the Neovim listening at `address`, or nil when nothing
----answers there. `host:port` is a TCP listener (`nvim --listen
----127.0.0.1:6666`); anything else is a named pipe / socket.
----@param address any
----@return integer|nil
-local function rpc_channel(address)
-  if type(address) ~= "string" or address == "" then
-    return nil
-  end
-  local mode = address:match("^[^/]+:%d+$") and "tcp" or "pipe"
-  local ok_chan, chan = pcall(vim.fn.sockconnect, mode, address, { rpc = true })
-  if not ok_chan or type(chan) ~= "number" or chan == 0 then
-    return nil
-  end
-  return chan
-end
-
----True when a Neovim RPC server is accepting connections at `address`: the
----address a crashed Neovim left behind refuses, even when its pid has since
----been reused by an unrelated process (c-9).
----The channel is closed again at once — this is a liveness check, not a call.
----@param address string
----@return boolean
-local function connectable(address)
-  local chan = rpc_channel(address)
-  if not chan then
-    return false
-  end
-  -- The connect already answered the question. A close that fails changes
-  -- nothing about it, and this process exits moments later, taking any channel
-  -- still open with it.
-  pcall(vim.fn.chanclose, chan)
-  return true
-end
-
 -- Run inside the receiving Neovim. It may be running an older codriver whose
 -- notify module has no unlinked(), so the call is guarded rather than made
 -- blind: a failed notification there is invisible to everyone, this script
@@ -139,66 +119,11 @@ local UNLINKED_NOTIFY_LUA = "local ok, n = pcall(require, 'codriver.hook.notify'
 local function notify_unlinked(sessions, session_id)
   local id = type(session_id) == "string" and session_id or nil
   for _, session in ipairs(sessions) do
-    local chan = rpc_channel(session.address)
+    local chan = live.rpc_channel(session.address)
     if chan then
       pcall(vim.rpcnotify, chan, "nvim_exec_lua", UNLINKED_NOTIFY_LUA, { { session_id = id } })
     end
   end
-end
-
----True when a process with this pid exists (signal 0 delivers nothing).
----A kill() that raises — a pid out of range for the platform, say, from a
----record's untrusted file name — reads as not alive: the session is skipped,
----the same deliberate fail-open as a scan or match that raises (see the
----unlinked path below), never a refusal of every tool call on a bad record.
----@param pid integer
----@return boolean
-local function pid_alive(pid)
-  local ok, result = pcall(vim.uv.kill, pid, 0)
-  return ok and result == 0
-end
-
-local ok_state, state = pcall(require, "codriver.hook.state")
-
--- The linked probe: only a session whose Neovim still answers on its address
--- is this Claude's own. A dead one — pid gone, or reused with the address
--- refusing — falls through to the unlinked guard rather than leaving the call
--- unenforced (c-6).
-local probe = { live = false }
-if ok_state then
-  local ok_probe, probed = pcall(
-    state.probe,
-    { CODRIVER_STATE_FILE = os.getenv("CODRIVER_STATE_FILE") },
-    { connectable = connectable }
-  )
-  if ok_probe and type(probed) == "table" then
-    probe = probed
-  end
-end
-
----@param value any
----@return string|nil
-local function nonempty(value)
-  if type(value) == "string" and value ~= "" then
-    return value
-  end
-  return nil
-end
-
----The filesystem half of decision.resolve_path: the resolved path, nil when
----`p` does not exist, or false when it exists but will not resolve (a
----dangling symlink), which the decision core treats as unresolvable.
----@param p string
----@return string|false|nil
-local function realpath(p)
-  local real = vim.uv.fs_realpath(p)
-  if real then
-    return real
-  end
-  if vim.uv.fs_lstat(p) then
-    return false
-  end
-  return nil
 end
 
 ---Read stdin and decode Claude Code's hook payload. Anything unreadable is an
@@ -219,15 +144,25 @@ if not ok_read or type(payload) ~= "table" then
 end
 local tool_name, tool_input = payload.tool_name, payload.tool_input
 
--- Claude Code sets CLAUDE_PROJECT_DIR for every hook command; the payload's cwd
--- is the fallback, and follows Claude's own `cd`. There is deliberately no
--- fallback to this process's own cwd: nothing promises it is Claude's.
-local claude_dir = nonempty(os.getenv("CLAUDE_PROJECT_DIR")) or nonempty(payload.cwd)
-local ctx = { project_root = claude_dir, cwd = nonempty(payload.cwd), realpath = realpath }
+-- Resolving sessions fails open (see codriver.hook.live): a live.lua that
+-- cannot load leaves this Claude exactly as it was before the guard existed.
+local resolution = { kind = "none", sessions = {}, ctx = {} }
+local ok_resolve, resolved = pcall(live.resolve, {
+  CODRIVER_STATE_FILE = os.getenv("CODRIVER_STATE_FILE"),
+  CLAUDE_PROJECT_DIR = os.getenv("CLAUDE_PROJECT_DIR"),
+}, payload)
+if ok_resolve and type(resolved) == "table" then
+  resolution = resolved
+end
+local ctx = resolution.ctx
 
-if probe.live then
+if resolution.kind == "linked" then
   local ok, result = pcall(function()
-    return require("codriver.hook.decision").decide({ tool = tool_name, tool_input = tool_input }, probe, ctx)
+    return require("codriver.hook.decision").decide(
+      { tool = tool_name, tool_input = tool_input },
+      resolution.sessions[1],
+      ctx
+    )
   end)
   if not ok or type(result) ~= "table" then
     result = { permission = "deny", reason = INDETERMINATE_REASON }
@@ -241,20 +176,11 @@ if probe.live then
   os.exit(0, true)
 end
 
--- Unlinked. Finding the sessions to enforce is allowed to fail open: a state
--- dir that cannot be listed, or a matcher that raises, leaves this Claude
--- exactly as it was before the guard existed rather than blocking every tool
--- call in every repo on a codriver bug.
-local ok_match, sessions = pcall(function()
-  return require("codriver.hook.unlinked").match(state.scan(), claude_dir, {
-    realpath = realpath,
-    pid_alive = pid_alive,
-    connectable = connectable,
-  })
-end)
-if not ok_state or not ok_match or type(sessions) ~= "table" or #sessions == 0 then
+-- Unlinked, or no session at all: none is no guard (c-4).
+if resolution.kind ~= "unlinked" then
   os.exit(0, true)
 end
+local sessions = resolution.sessions
 
 -- A live session matched. From here on the guard is armed and fails closed.
 local ok_decide, result = pcall(function()

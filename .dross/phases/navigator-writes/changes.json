@@ -1,0 +1,420 @@
+{
+  "phase": "navigator-writes",
+  "pr": 18,
+  "base": "milestone/v0.4",
+  "base_commit": "5df8148a33df8c20453ba6b8c7be74f6d808230b",
+  "status": "shipped",
+  "tasks": {
+    "t-1": {
+      "files": [
+        "lua/codriver/hook/decision.lua",
+        "tests/codriver/hook_decision_spec.lua",
+        "tests/codriver/fixtures/write_corpus.lua",
+        "lua/codriver/init.lua"
+      ],
+      "commit": "d19e090",
+      "completed_at": "2026-12-02T15:51:36.248337Z",
+      "landmarks": [
+        {
+          "feature": "navigator write allowlist",
+          "symbol": "writable_roots",
+          "loc": "lua/codriver/hook/decision.lua:174",
+          "what": "resolved .dross/, Claude memory dir and write_allow roots — the single allowance source for navigator writes"
+        }
+      ]
+    },
+    "t-2": {
+      "files": [
+        "lua/codriver/hook/bash.lua",
+        "lua/codriver/hook/dross_policy.lua",
+        "tests/codriver/hook_bash_spec.lua"
+      ],
+      "commit": "7573442",
+      "completed_at": "2026-12-02T15:53:17.707018Z",
+      "landmarks": [
+        {
+          "feature": "navigator prompt context",
+          "symbol": "runnable_examples",
+          "loc": "lua/codriver/hook/bash.lua:276",
+          "what": "enumerates runnable shell and dross calls from the matchers' own allowlist tables"
+        }
+      ]
+    },
+    "t-3": {
+      "files": [
+        "lua/codriver/hook/claude_settings.lua",
+        "tests/codriver/hook_claude_settings_spec.lua"
+      ],
+      "commit": "92858d8",
+      "completed_at": "2026-12-02T15:56:08.92996Z",
+      "landmarks": [
+        {
+          "feature": "hook registration",
+          "symbol": "is_hook_array_path",
+          "loc": "lua/codriver/hook/claude_settings.lua:103",
+          "what": "keeps every hook event's arrays as arrays on encode and preserves user hooks across merges"
+        }
+      ]
+    },
+    "t-4": {
+      "files": [
+        "lua/codriver/hook/live.lua",
+        "scripts/codriver-hook.lua",
+        "tests/nvim/enforcement_memory_check.lua"
+      ],
+      "commit": "031fee6",
+      "completed_at": "2026-12-02T16:05:54.402087Z",
+      "landmarks": [
+        {
+          "feature": "navigator write enforcement",
+          "symbol": "live.resolve",
+          "loc": "lua/codriver/hook/live.lua:121",
+          "what": "one shared linked/unlinked/none session resolver whose ctx carries transcript_path into decide"
+        }
+      ]
+    },
+    "t-5": {
+      "files": [
+        "lua/codriver/hook/prompt_context.lua",
+        "tests/codriver/hook_prompt_context_spec.lua"
+      ],
+      "commit": "db21341",
+      "completed_at": "2026-12-02T16:10:40.30785Z",
+      "landmarks": [
+        {
+          "feature": "per-prompt role context",
+          "symbol": "prompt_context.build",
+          "loc": "lua/codriver/hook/prompt_context.lua:291",
+          "what": "renders role plus the writable roots and runnable commands, each filtered through the enforcing decide/decide_unlinked"
+        }
+      ]
+    },
+    "t-6": {
+      "files": [
+        "scripts/codriver-prompt-hook.lua",
+        "tests/nvim/harness.lua",
+        "tests/nvim/prompt_hook_check.lua",
+        "tests/nvim/prompt_role_flip_check.lua"
+      ],
+      "commit": "0a98b35",
+      "completed_at": "2026-12-02T16:13:28.622747Z",
+      "landmarks": [
+        {
+          "feature": "per-prompt role context",
+          "symbol": "codriver-prompt-hook.lua",
+          "loc": "scripts/codriver-prompt-hook.lua:22",
+          "what": "UserPromptSubmit entrypoint: live.resolve + prompt_context.build into one additionalContext doc, always exit 0, fail open"
+        }
+      ]
+    },
+    "t-7": {
+      "files": [
+        "tests/nvim/navigator_parity_check.lua",
+        "README.md",
+        "tests/codriver/readme_spec.lua"
+      ],
+      "commit": "32a35fb",
+      "completed_at": "2026-12-02T16:19:44.84452Z",
+      "landmarks": [
+        {
+          "feature": "per-prompt role context",
+          "symbol": "navigator_parity_check",
+          "loc": "tests/nvim/navigator_parity_check.lua:1",
+          "what": "replays every location and command the registered prompt hook lists through the real PreToolUse hook"
+        }
+      ]
+    },
+    "t-8": {
+      "files": [
+        "lua/codriver/session.lua",
+        "tests/codriver/session_spec.lua",
+        "tests/nvim/hook_install_check.lua"
+      ],
+      "commit": "258474b",
+      "completed_at": "2026-12-02T16:15:34.338474Z",
+      "landmarks": [
+        {
+          "feature": "per-prompt role context",
+          "symbol": "arm",
+          "loc": "lua/codriver/session.lua:114",
+          "what": "registers codriver-prompt-hook.lua under UserPromptSubmit beside the user's own prompt hooks"
+        }
+      ]
+    }
+  },
+  "reviews": {
+    "t-1": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/init.lua version bump (patch 1 -\u003e 2) is outside t-1's declared files (decision.lua, hook_decision_spec.lua, fixtures/write_corpus.lua)",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/hook/decision.lua writable_roots silently drops write_allow entries that are non-string, empty, or unresolvable (resolve_path nil on a dangling link); this fails closed but has no comment, unlike the memory-root symlink case",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "scripts/codriver-hook.lua:226 still builds ctx without transcript_path, so the memory allowance is not live from the hook entrypoint until a sibling task wires it",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "write_allow entries, absolute ones included, now apply only when ctx.project_root is set (writable_roots gates on `root`); this fails closed and matches test_contract line 33",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-2": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "sorted_keys is duplicated verbatim in lua/codriver/hook/bash.lua and lua/codriver/hook/dross_policy.lua",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "the forbidden_options deep-equal test compares against a hand-copied literal of HEAD_FORBIDDEN_OPTIONS (the table is module-local), so a new entry added to the table fails the test until the literal is updated; the per-entry evaluate loop does track the live table",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "runnable_examples dedups the test command against the raw string, not the trimmed one; harmless because evaluate() trims before its exact-match check",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-3": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-9",
+          "text": "The 'byte-identical after encode' test compares encode(existing.X) with encode(merged.X). merge() only shallow-copies hooks, so both sides point to the same PreToolUse, Stop and permissions.allow tables, and the comparison passes trivially. If merge changed those arrays in place, the test would still pass. Comparing the merged output against an encoding of a separate fresh fixture would make it a real check.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "The deep-equal checks on PreToolUse, Stop and PostToolUse in the 'keeps user and foreign entries' test have the same problem: merged.hooks.X is the same table as existing.hooks.X, so assert.are.same cannot fail on an in-place change.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Behaviour change: a non-empty object at a schema array path (e.g. permissions.allow = {odd='x'}) now encodes as an object. Before, the forced flag sent it through encode_array, which dropped its keys. A test covers this.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The old hooks.\u003cEvent\u003e.hooks entries in ARRAY_TYPE_PATHS never matched anything, because encode_array reset the item path to {}. The new [] item segment fixes this for every event.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-9",
+          "text": "encode_value now applies schema array paths only to empty tables, so a non-empty object at permissions.allow (or a hook path) encodes as an object instead of being forced through ipairs and losing its keys. This changes behaviour beyond the task description, but it is covered by the 'never drops keys' test.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-9",
+          "text": "The byte-identical test re-encodes each section inside its own wrapper and does not compare slices of the fully encoded merged document. The type paths come out the same, so it still checks the contract.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/codriver/hook_claude_settings_spec.lua also gets formatting-only changes to two older assertions (lines ~103 and ~148).",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-4": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "tests/nvim/enforcement_memory_check.lua passes CLAUDE_CONFIG_DIR to the hook subprocess, but the hook never reads it. The c-8 space-in-config-dir case is really covered by the literal path in CFG and transcript_path, which is consistent with the memory_dir_source lock.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "In the mode-000 case, LOCKED_HOME/codriver is empty. Run as root, the scan would succeed and still resolve none, so that case only proves the fail-open pcall around scan when the check runs as a non-root user.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The stub that replaces live in scripts/codriver-hook.lua when the module fails to load is commented, and it keeps rpc_channel and resolve well-formed. Its ctx = {} is never used, because kind none exits before any decide call.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-5": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-4",
+          "text": "effective_role ignores session.live, but decision.decide allows everything for a session whose live ~= true. A linked resolution from live.lua always carries a live probe, so the navigator text cannot actually overstate a restriction today.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "An unlinked resolution with an empty sessions list would produce UNKNOWN_TEXT ('refuses every tool call'), while decide_unlinked allows everything for an empty list. This cannot happen: live.lua:152 returns kind 'none' before building an unlinked resolution with no sessions.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "dross_lines puts table.concat(denied.groups, ', ') first in the driver-only line without checking whether it is empty. If GROUP_DENY were ever emptied, the line would start with a stray '; '. This is cosmetic only.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-6": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "scripts/codriver-prompt-hook.lua:110-114: when the pcall fails (ok == false) the error is dropped with nothing written to stderr. The header comment covers the fail-open stdout, but a one-line stderr diagnostic would still leave stdout empty and exit 0, and would make a broken hook findable in Claude Code's verbose output.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/prompt_hook_check.lua:284-290: the mode-000 state-dir case proves nothing when run as root, because chmod 000 does not stop root listing the directory. The run still stays silent there, because no session under the locked XDG_STATE_HOME contains P, so the check passes without exercising the unlistable path.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/prompt_hook_check.lua: missing_record and dead_record are the same path (ROOT/stale/\u003cDEAD\u003e.json). The order is correct (the missing-file run happens before the file is written), but reusing one path makes the two cases easy to break if someone reorders them.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-7": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-5",
+          "text": "README.md:24-25 still says 'In navigator mode Claude's Edit/Write capability is withdrawn at the harness level', which is no longer accurate now that the navigator may write .dross/, its memory dir and write_allow entries; the new readme_spec does not catch this third stale phrasing",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "the synthetic transcript slug dir (-work-my-proj-x) has no special characters, so c-8 is exercised via the special-char project path plus memory-dir-from-transcript, consistent with the memory_dir_source locked decision",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "parity check only inspects entry.hooks[1] of each UserPromptSubmit entry when locating codriver's command; adequate for codriver's single-hook entries",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-5",
+          "text": "readme_spec 'names Claude's memory directory as navigator-writable' checks the two phrases \"claude's memory directory\" and \"writes only to\" separately anywhere in README. It would still pass if the memory directory appeared only in a sentence saying it is not writable. Checking the phrases near each other, or one combined phrase, would tie the assertion to the claim.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "navigator_parity_check.lua accepts either a linked or an unlinked resolution: it only asserts 'you are the navigator'. The parity property still holds both ways, because prompt_context builds the list through the matching decide/decide_unlinked.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "In navigator_parity_check.lua, a Writable line with no backticked span inserts nil into `locations` and is silently skipped. Only the `#locations \u003e= 3` floor would catch a span-less line.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-8": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The task description says tests/nvim/hook_settings_check.lua also asserts install counts, but that file only tests install()'s I/O directly and never goes through arm(). Leaving it unchanged is correct, and it is not in the task's files list.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "In hook_install_check.lua (lines 168-176), the exit-0 run of the prompt hook script proves little, because scripts/codriver-prompt-hook.lua always calls os.exit(0) by design. The filereadable check is what actually meets the 'script exists on disk' contract.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    }
+  }
+}

@@ -179,15 +179,23 @@ describe("codriver.hook.decision", function()
       )
     end)
 
+    -- write_allow entries resolve against ctx.project_root (t-1): without a
+    -- project root no entry can be matched, so these pass one.
+    local WA_CTX = { project_root = "/repo", cwd = "/repo" }
+
+    local function decide_in(tool, tool_input, session)
+      return decision.decide({ tool = tool, tool_input = tool_input }, session, WA_CTX)
+    end
+
     it("allows a Write call whose file_path starts with a configured write_allow prefix", function()
       local session = { live = true, role = "navigator", write_allow = { "notes" } }
-      local result = decide("Write", { file_path = "notes/todo.md" }, session)
+      local result = decide_in("Write", { file_path = "notes/todo.md" }, session)
       assert.are.equal("allow", result.permission)
     end)
 
     it("allows a MultiEdit call whose file_path starts with a configured write_allow prefix, same as Write", function()
       local session = { live = true, role = "navigator", write_allow = { "notes" } }
-      local result = decide("MultiEdit", { file_path = "notes/todo.md" }, session)
+      local result = decide_in("MultiEdit", { file_path = "notes/todo.md" }, session)
       assert.are.equal("allow", result.permission)
     end)
 
@@ -195,26 +203,28 @@ describe("codriver.hook.decision", function()
       local session = { live = true, role = "navigator", write_allow = { "notes" } }
       -- file_path deliberately points outside the allowlist: this only passes
       -- if decide() reads notebook_path for NotebookEdit, not file_path.
-      local result = decide("NotebookEdit", { notebook_path = "notes/nb.ipynb", file_path = "secret/x" }, session)
+      local result = decide_in("NotebookEdit", { notebook_path = "notes/nb.ipynb", file_path = "secret/x" }, session)
       assert.are.equal("allow", result.permission)
     end)
 
     it("denies an Edit call whose file_path is outside every write_allow prefix", function()
       local session = { live = true, role = "navigator", write_allow = { "notes" } }
-      local result = decide("Edit", { file_path = "secret/x" }, session)
+      local result = decide_in("Edit", { file_path = "secret/x" }, session)
       assert.are.equal("deny", result.permission)
     end)
 
     it("denies Write/Edit/MultiEdit/NotebookEdit with session.write_allow nil, exactly as before this phase", function()
       for _, tool in ipairs({ "Write", "Edit", "MultiEdit", "NotebookEdit" }) do
-        local result = decide(tool, { file_path = "notes/todo.md", notebook_path = "notes/nb.ipynb" }, NAVIGATOR)
-        assert.are.equal("deny", result.permission, tool .. " must still deny with no write_allow configured")
+        for _, path in ipairs({ "notes/todo.md", "/repo/notes/x" }) do
+          local result = decide_in(tool, { file_path = path, notebook_path = path }, NAVIGATOR)
+          assert.are.equal("deny", result.permission, tool .. " " .. path .. " must still deny with no write_allow")
+        end
       end
     end)
 
     it('does not match entry "notes" against "notes-leak/secret.md" — segment boundary is enforced', function()
       local session = { live = true, role = "navigator", write_allow = { "notes" } }
-      local result = decide("Write", { file_path = "notes-leak/secret.md" }, session)
+      local result = decide_in("Write", { file_path = "notes-leak/secret.md" }, session)
       assert.are.equal("deny", result.permission, "a raw string prefix would wrongly allow this")
     end)
 
@@ -438,6 +448,232 @@ describe("codriver.hook.decision", function()
       for _, path in ipairs({ "internal/x.go", ".dross/gate/green.json", ".dross/../internal/x.go" }) do
         assert.are.equal("allow", write(path, CTX, DRIVER).permission, path .. " must be allowed while driver")
       end
+    end)
+  end)
+
+  -- Navigator writes resolve the target once and match it, by path segment,
+  -- against writable_roots(): .dross/, this project's Claude memory directory
+  -- (beside the transcript Claude chose), and each write_allow entry resolved
+  -- against the project root. The corpus is shared with the prompt context.
+  describe("navigator writes", function()
+    local corpus = require("tests.codriver.fixtures.write_corpus")
+    local WRITE_TOOLS = { "Write", "Edit", "MultiEdit", "NotebookEdit" }
+
+    local function write(tool, path, session, ctx)
+      local field = tool == "NotebookEdit" and "notebook_path" or "file_path"
+      return decision.decide(
+        { tool = tool, tool_input = { [field] = path } },
+        session or corpus.session(),
+        ctx or corpus.ctx()
+      )
+    end
+
+    local function with(overrides)
+      local ctx = corpus.ctx()
+      for k, v in pairs(overrides) do
+        ctx[k] = v
+      end
+      return ctx
+    end
+
+    local function under(root, target)
+      return target == root.path or target:sub(1, #root.path + 1) == root.path .. "/"
+    end
+
+    it("allows all four write tools into this project's memory directory, each through its own path field", function()
+      for _, tool in ipairs(WRITE_TOOLS) do
+        assert.are.equal("allow", write(tool, corpus.MEMORY .. "/x.md").permission, tool)
+      end
+      -- NotebookEdit's path lives under notebook_path only: a file_path into
+      -- memory/ must not carry a notebook_path that points elsewhere.
+      local routed = decision.decide({
+        tool = "NotebookEdit",
+        tool_input = { file_path = corpus.MEMORY .. "/x.md", notebook_path = corpus.ROOT .. "/lua/x.ipynb" },
+      }, corpus.session(), corpus.ctx())
+      assert.are.equal("deny", routed.permission)
+    end)
+
+    it("denies the memory write when transcript_path is nil, empty or relative (fail closed)", function()
+      for _, transcript in ipairs({ false, "", "rel/x.jsonl" }) do
+        local ctx = corpus.ctx()
+        ctx.transcript_path = transcript or nil
+        for _, tool in ipairs(WRITE_TOOLS) do
+          assert.are.equal(
+            "deny",
+            write(tool, corpus.MEMORY .. "/x.md", nil, ctx).permission,
+            ("%s with transcript_path %q"):format(tool, tostring(transcript or nil))
+          )
+        end
+      end
+    end)
+
+    it("decides every corpus path as listed (c-1, c-2, c-3)", function()
+      for _, entry in ipairs(corpus.paths) do
+        local path, allow, why = entry[1], entry[2], entry[3]
+        local result = write("Write", path)
+        assert.are.equal(allow and "allow" or "deny", result.permission, ("%s (%s)"):format(path, why))
+      end
+    end)
+
+    it("denies a memory directory that is itself a symlink out of its parent", function()
+      local ctx = with({
+        realpath = function(p)
+          if p == corpus.MEMORY then
+            return "/elsewhere/mem"
+          end
+          return nil
+        end,
+      })
+      assert.are.equal("deny", write("Write", corpus.MEMORY .. "/x.md", nil, ctx).permission)
+      assert.are.equal("deny", write("Write", "/elsewhere/mem/x.md", nil, ctx).permission)
+      for _, root in ipairs(decision.writable_roots(corpus.session(), ctx)) do
+        assert.are_not.equal("memory", root.kind, "a symlinked-out memory/ must get no allowance")
+      end
+    end)
+
+    it("denies notes/../lua/x.lua under write_allow {notes} (lexical match allowed it)", function()
+      assert.are.equal("deny", write("Write", "notes/../lua/x.lua").permission)
+      assert.are.equal("deny", write("Edit", corpus.ROOT .. "/notes/../lua/x.lua").permission)
+    end)
+
+    it("denies writes through a symlink or dangling link under write_allow; keeps the boundary", function()
+      assert.are.equal("deny", write("Write", "notes/link/x").permission)
+      assert.are.equal("deny", write("Write", "/elsewhere/x").permission)
+      assert.are.equal("deny", write("Write", "notes/dangling/x").permission)
+      assert.are.equal("deny", write("Write", "notes-leak/x").permission)
+    end)
+
+    it("allows an absolute path under a relative write_allow entry (the raw match never did)", function()
+      assert.are.equal("allow", write("Write", corpus.ROOT .. "/notes/todo.md").permission)
+    end)
+
+    it("still denies .dross/gate/ and .dross/local.toml in any case through the new branch, naming the rule", function()
+      for _, path in ipairs({ ".dross/gate/green.json", ".dross/Gate/x", ".dross/local.toml", ".dross/Local.Toml" }) do
+        local result = write("Write", path)
+        assert.are.equal("deny", result.permission, path)
+        assert.is_truthy(
+          result.reason:find(".dross/gate/", 1, true) or result.reason:find(".dross/local.toml", 1, true),
+          result.reason
+        )
+      end
+    end)
+
+    it("denies <root>/notes/x with write_allow nil, exactly as before", function()
+      local session = { live = true, role = "navigator" }
+      assert.are.equal("deny", write("Write", corpus.ROOT .. "/notes/x", session).permission)
+      assert.are.equal("deny", write("Write", "notes/x", session).permission)
+    end)
+
+    it("allows the unresolved memory path Claude sends when /var and the config dir are symlinks", function()
+      -- macOS: /var -> /private/var, and a symlinked config dir. The target is
+      -- resolved through realpath, so the memory root must be too.
+      local slug_dir = "/var/folders/T/claude/projects/-repo"
+      local links = {
+        ["/var"] = "/private/var",
+        ["/private/var/folders/T/claude"] = "/private/var/folders/T/real-claude",
+      }
+      local ctx = with({
+        transcript_path = slug_dir .. "/s1.jsonl",
+        realpath = function(p)
+          return links[p]
+        end,
+      })
+      assert.are.equal("allow", write("Write", slug_dir .. "/memory/x.md", nil, ctx).permission)
+      assert.are.equal(
+        "allow",
+        write("Write", "/private/var/folders/T/real-claude/projects/-repo/memory/x.md", nil, ctx).permission
+      )
+      assert.are.equal("deny", write("Write", slug_dir .. "/s1.jsonl", nil, ctx).permission)
+    end)
+
+    it("bijection: a probe under every root allows, and every allowed corpus path lies under some root", function()
+      local session, ctx = corpus.session(), corpus.ctx()
+      local roots = decision.writable_roots(session, ctx)
+      assert.is_true(#roots >= 3, "expected .dross/, memory and one write_allow root")
+
+      for _, root in ipairs(roots) do
+        assert.are.equal("allow", write("Write", root.path .. "/probe.md").permission, root.label)
+        for _, exclude in ipairs(root.excludes or {}) do
+          assert.are.equal("deny", write("Write", root.path .. "/" .. exclude).permission, root.label .. exclude)
+          assert.are.equal("deny", write("Write", root.path .. "/" .. exclude .. "/probe").permission)
+        end
+      end
+
+      for _, entry in ipairs(corpus.paths) do
+        local path = entry[1]
+        if write("Write", path).permission == "allow" then
+          local target = decision.resolve_path(path, ctx.cwd, ctx.realpath)
+          local found = false
+          for _, root in ipairs(roots) do
+            found = found or under(root, target)
+          end
+          assert.is_true(found, path .. " is allowed but lies under no writable root")
+        end
+      end
+    end)
+
+    it("returns the memory root resolved and the write_allow root resolved against the project root", function()
+      local by_kind = {}
+      for _, root in ipairs(decision.writable_roots(corpus.session(), corpus.ctx())) do
+        by_kind[root.kind] = root
+      end
+      assert.are.equal(corpus.ROOT .. "/.dross", by_kind.dross.path)
+      assert.are.same({ "gate", "local.toml" }, by_kind.dross.excludes)
+      assert.are.equal(corpus.MEMORY, by_kind.memory.path)
+      assert.are.equal(corpus.ROOT .. "/notes", by_kind.write_allow.path)
+      assert.are.equal("notes", by_kind.write_allow.label)
+    end)
+
+    it("loads the corpus fixture without registering any describe block", function()
+      local name = "tests.codriver.fixtures.write_corpus"
+      local saved_loaded, saved_describe, saved_it = package.loaded[name], _G.describe, _G.it
+      local registered = 0
+      package.loaded[name] = nil
+      _G.describe = function()
+        registered = registered + 1
+      end
+      _G.it = _G.describe
+      local ok, fixture = pcall(require, name)
+      _G.describe, _G.it, package.loaded[name] = saved_describe, saved_it, saved_loaded
+      assert.is_true(ok, tostring(fixture))
+      assert.are.equal(0, registered)
+      assert.is_table(fixture.paths)
+    end)
+
+    it("lists no memory root without a transcript and no project roots without a project root", function()
+      for _, root in ipairs(decision.writable_roots(corpus.session(), with({ transcript_path = false }))) do
+        assert.are_not.equal("memory", root.kind)
+      end
+      local roots = decision.writable_roots(corpus.session(), { transcript_path = corpus.TRANSCRIPT })
+      assert.are.equal(1, #roots)
+      assert.are.equal("memory", roots[1].kind)
+      assert.are.same({}, decision.writable_roots(corpus.session(), nil))
+    end)
+  end)
+
+  describe("memory_dir", function()
+    it("is memory/ beside the transcript, byte-for-byte, for any characters in the parent (c-8)", function()
+      for _, parent in ipairs({
+        "/c/projects/-Users-a-my.proj_x y-ž",
+        "/c/projects/-Users-a-100%-done",
+        "/c/projects/-Users-a-café",
+        "/c/projects/-Users-a-日本",
+        "/c/projects/a%d+.*[x]^$(y)",
+      }) do
+        assert.are.equal(parent .. "/memory", decision.memory_dir(parent .. "/abc.jsonl"), parent)
+      end
+      assert.are.equal(
+        "/c/projects/-Users-a-my.proj_x y-ž/memory",
+        decision.memory_dir("/c/projects/-Users-a-my.proj_x y-ž/abc.jsonl")
+      )
+    end)
+
+    it("is nil for nil, empty, relative or non-string transcript paths", function()
+      for _, transcript in ipairs({ "", "rel/x.jsonl", "x.jsonl" }) do
+        assert.is_nil(decision.memory_dir(transcript), transcript)
+      end
+      assert.is_nil(decision.memory_dir(nil))
+      assert.is_nil(decision.memory_dir(42))
     end)
   end)
 

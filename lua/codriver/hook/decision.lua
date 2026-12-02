@@ -68,21 +68,6 @@ local function matches_allowed_prefix(path, prefix)
   return path == prefix or path:sub(1, #prefix + 1) == prefix .. "/"
 end
 
----@param path any
----@param write_allow table?
----@return boolean
-local function path_write_allowed(path, write_allow)
-  if type(path) ~= "string" or path == "" or type(write_allow) ~= "table" then
-    return false
-  end
-  for _, prefix in ipairs(write_allow) do
-    if matches_allowed_prefix(path, prefix) then
-      return true
-    end
-  end
-  return false
-end
-
 ---Lexically and physically resolve `path`: relative paths are taken from
 ---`base`, `.` and `..` are collapsed, and every component that exists is
 ---replaced by `realpath`'s answer so a symlink cannot smuggle a write out of
@@ -134,46 +119,180 @@ local DROSS_PROTECTED = {
   { prefix = "local.toml", rule = ".dross/local.toml holds consent grants and is never navigator-writable" },
 }
 
----@param path any
----@param ctx { project_root: string?, cwd: string?, realpath: function? }?
----@return boolean allowed, string rule
-local function dross_write(path, ctx)
-  local outside = "Write/Edit is navigator-allowed only under .dross/"
-  if type(path) ~= "string" or path == "" or type(ctx) ~= "table" or type(ctx.project_root) ~= "string" then
-    return false, outside
+local OUTSIDE_RULE = "Write/Edit is navigator-allowed only under .dross/, "
+  .. "this project's Claude memory directory, or a write_allow entry"
+
+---The directory holding `path`: everything before its last "/". Plain byte
+---scan, never a pattern, so no character in the path can be read as magic.
+---@param path string
+---@return string
+local function dirname(path)
+  local last = nil
+  local from = 1
+  while true do
+    local at = path:find("/", from, true)
+    if not at then
+      break
+    end
+    last = at
+    from = at + 1
   end
-  local project_root = ctx.project_root --[[@as string]]
-  local base = type(ctx.cwd) == "string" and ctx.cwd or project_root
-  local root = M.resolve_path(project_root, "/", ctx.realpath)
-  local target = M.resolve_path(path, base, ctx.realpath)
-  if not root or not target then
-    return false, "the write target could not be resolved"
+  if not last or last == 1 then
+    return "/"
   end
-  local dross_dir = (root == "/" and "" or root) .. "/.dross/"
-  if target:sub(1, #dross_dir) ~= dross_dir then
-    return false, outside
+  return path:sub(1, last - 1)
+end
+
+---This project's Claude memory directory (locked: memory_dir_source): the
+---`memory/` beside the session transcript Claude itself chose, so its slug
+---rule and config-dir overrides come for free. Verbatim and unresolved; nil
+---when there is no absolute transcript path, which fails closed.
+---@param transcript_path any
+---@return string?
+function M.memory_dir(transcript_path)
+  if type(transcript_path) ~= "string" or transcript_path:sub(1, 1) ~= "/" then
+    return nil
   end
-  local rest = target:sub(#dross_dir + 1):lower()
-  if rest == "" then
-    return false, outside
+  local parent = dirname(transcript_path)
+  return (parent == "/" and "" or parent) .. "/memory"
+end
+
+---@class codriver.WritableRoot
+---@field path string resolved absolute path
+---@field label string how the root is named to the navigator
+---@field kind "dross"|"memory"|"write_allow"
+---@field excludes string[]? sub-paths of `path` that stay refused (case-insensitive)
+---@field descendants_only boolean? true: `path` itself is not writable, only what is under it
+
+---Every location a navigator may write, each resolved exactly as a write
+---target is (relative to `ctx.project_root`, through `ctx.realpath`), so the
+---write branch compares like with like. This is the only allowance source for
+---navigator writes; the prompt context renders the same list.
+---@param session { write_allow: table? }?
+---@param ctx { project_root: string?, transcript_path: string?, realpath: function? }?
+---@return codriver.WritableRoot[]
+function M.writable_roots(session, ctx)
+  local roots = {}
+  if type(ctx) ~= "table" then
+    return roots
   end
-  for _, protected in ipairs(DROSS_PROTECTED) do
-    if matches_allowed_prefix(rest, protected.prefix) then
-      return false, protected.rule
+  local realpath = ctx.realpath
+
+  local root = type(ctx.project_root) == "string"
+    and ctx.project_root ~= ""
+    and M.resolve_path(ctx.project_root, "/", realpath)
+  if root then
+    local prefix = root == "/" and "" or root
+    local excludes = {}
+    for _, protected in ipairs(DROSS_PROTECTED) do
+      table.insert(excludes, protected.prefix)
+    end
+    table.insert(roots, {
+      path = prefix .. "/.dross",
+      label = ".dross/",
+      kind = "dross",
+      excludes = excludes,
+      descendants_only = true,
+    })
+  end
+
+  local memory = M.memory_dir(ctx.transcript_path)
+  if memory then
+    local parent = M.resolve_path(dirname(memory), "/", realpath)
+    if parent then
+      local resolved = (parent == "/" and "" or parent) .. "/memory"
+      local real = realpath and realpath(resolved)
+      -- A memory/ that is itself a symlink out of its parent, or dangles, is
+      -- not the directory Claude keeps beside the transcript: no allowance.
+      if real == nil or real == resolved then
+        table.insert(roots, {
+          path = resolved,
+          label = "Claude memory directory",
+          kind = "memory",
+          descendants_only = true,
+        })
+      end
     end
   end
-  return true, ""
+
+  local write_allow = type(session) == "table" and session.write_allow or nil
+  if root and type(write_allow) == "table" then
+    for _, entry in ipairs(write_allow) do
+      if type(entry) == "string" and entry ~= "" then
+        local resolved = M.resolve_path(entry, root, realpath)
+        if resolved then
+          table.insert(roots, { path = resolved, label = entry, kind = "write_allow" })
+        end
+      end
+    end
+  end
+
+  return roots
+end
+
+---Whether resolved `target` lies in `root`, by path segment. Returns the
+---refusal rule when it falls in one of the root's exclusions.
+---@param root codriver.WritableRoot
+---@param target string
+---@return boolean inside, string? excluded_rule
+function M.covers(root, target)
+  if target == root.path then
+    return not root.descendants_only
+  end
+  local base = root.path == "/" and "/" or root.path .. "/"
+  if target:sub(1, #base) ~= base then
+    return false
+  end
+  local rest = target:sub(#base + 1):lower()
+  for _, exclude in ipairs(root.excludes or {}) do
+    if matches_allowed_prefix(rest, exclude) then
+      for _, protected in ipairs(DROSS_PROTECTED) do
+        if protected.prefix == exclude then
+          return false, protected.rule
+        end
+      end
+      return false, root.label .. exclude .. " is never navigator-writable"
+    end
+  end
+  return true
+end
+
+---@param path any
+---@param session table
+---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, realpath: function? }?
+---@return boolean allowed, string rule
+local function navigator_write(path, session, ctx)
+  if type(path) ~= "string" or path == "" or type(ctx) ~= "table" then
+    return false, OUTSIDE_RULE
+  end
+  local base = type(ctx.cwd) == "string" and ctx.cwd ~= "" and ctx.cwd or ctx.project_root
+  if path:sub(1, 1) ~= "/" and type(base) ~= "string" then
+    return false, OUTSIDE_RULE
+  end
+  local target = M.resolve_path(path, base or "/", ctx.realpath)
+  if not target then
+    return false, "the write target could not be resolved"
+  end
+  local excluded_rule = nil
+  for _, root in ipairs(M.writable_roots(session, ctx)) do
+    local inside, rule = M.covers(root, target)
+    if inside then
+      return true, ""
+    end
+    excluded_rule = excluded_rule or rule
+  end
+  return false, excluded_rule or OUTSIDE_RULE
 end
 
 ---Pure decision core for the PreToolUse hook: no vim.* here, this is
 ---busted-testable and must stay that way.
 ---
 ---`ctx` carries what the entrypoint knows about the filesystem: the project
----root, the payload's cwd, and an injected realpath. Without it no .dross/
----write is allowed.
+---root, the payload's cwd and transcript_path, and an injected realpath.
+---Without it no navigator write is allowed.
 ---@param payload { tool: string, tool_input: table? }
 ---@param session { live: boolean, role: string?, test_command: string?, bash_allow: table?, write_allow: table? }?
----@param ctx { project_root: string?, cwd: string?, realpath: function? }?
+---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, realpath: function? }?
 ---@return { permission: "allow"|"deny", reason: string? }
 function M.decide(payload, session, ctx)
   payload = type(payload) == "table" and payload or {}
@@ -204,11 +323,7 @@ function M.decide(payload, session, ctx)
   local path_field = WRITE_TOOL_PATH_FIELD[tool]
   if path_field then
     local tool_input = payload.tool_input or {}
-    local path = tool_input[path_field]
-    if path_write_allowed(path, session.write_allow) then
-      return { permission = "allow" }
-    end
-    local allowed, rule = dross_write(path, ctx)
+    local allowed, rule = navigator_write(tool_input[path_field], session, ctx)
     if allowed then
       return { permission = "allow" }
     end

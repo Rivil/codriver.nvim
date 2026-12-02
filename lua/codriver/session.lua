@@ -70,12 +70,20 @@ local function review_hook_command()
   return ("nvim --clean -l %s/scripts/codriver-review-hook.lua"):format(plugin_root())
 end
 
+---The command registered as codriver's UserPromptSubmit hook — the per-prompt
+---role context (c-4). Same `--clean -l` shape as the other two hooks.
+---@return string
+local function prompt_hook_command()
+  return ("nvim --clean -l %s/scripts/codriver-prompt-hook.lua"):format(plugin_root())
+end
+
 ---Fires at most once per session: a non-default terminal cwd is out of this
 ---phase's scope, and enforcement armed at `vim.fn.getcwd()` regardless would
 ---otherwise look installed while quietly watching the wrong directory.
 local warned_cwd_scope = false
 
----Register codriver's PreToolUse hook against the current working directory.
+---Register codriver's PreToolUse, Stop and UserPromptSubmit hooks against the
+---current working directory.
 ---Called on every `ensure_server()`, including when a session is already
 ---running — that is the one call every `:Codriver*` preflight goes through,
 ---so it is the one place arming can be guaranteed.
@@ -101,6 +109,9 @@ local function arm()
   -- (t-7) means this second pass only ever touches hooks.Stop, leaving the
   -- hooks.PreToolUse entry the call above just wrote untouched.
   claude_settings().install(settings_path, review_hook_command(), "Stop")
+  -- Likewise for hooks.UserPromptSubmit: merge() keeps the user's own prompt
+  -- hooks there and replaces only codriver's entry (c-9).
+  claude_settings().install(settings_path, prompt_hook_command(), "UserPromptSubmit")
   return dir
 end
 

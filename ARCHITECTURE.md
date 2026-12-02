@@ -40,8 +40,8 @@ extmarks, never as an Edit/Write tool call. Off by default, matching
 - parse.M.parse — lua/codriver/review/parse.lua:20
 - render.M.show — lua/codriver/review/render.lua:20
 - notify.M.received — lua/codriver/review/notify.lua:35
-- claude_settings.M.merge (Stop hook entry) — lua/codriver/hook/claude_settings.lua:33
-- session.arm (Stop hook registration) — lua/codriver/session.lua:83
+- claude_settings.M.merge (Stop hook entry) — lua/codriver/hook/claude_settings.lua:45
+- session.arm (Stop hook registration) — lua/codriver/session.lua:91
 
 _introduced ambient-review-on-save · c7c440c_
 
@@ -99,7 +99,7 @@ The refusal reason names the command to run, a hot-reload or repeated
 live Neovim instances never share state to race on.
 
 - handover_command — lua/codriver/init.lua:122
-- NAVIGATOR_REASON — lua/codriver/hook/decision.lua:5
+- NAVIGATOR_HEAD — lua/codriver/hook/decision.lua:5
 - M.setup (restores role across reload) — lua/codriver/init.lua:193
 - multi_instance_check — tests/nvim/multi_instance_check.lua:1
 - handover_write_check — tests/nvim/handover_write_check.lua:1
@@ -133,6 +133,26 @@ checked by a spec that reads the file directly rather than trusting the prose.
 
 _introduced session-bringup · extended role-enforcement · extended public-config-surface · 8d59d68_
 
+### Per-prompt role context
+
+Every prompt submitted to a Claude in a live codriver session carries context
+naming its current role, read at submit time so a handover shows on the very
+next prompt. As navigator it also lists what Claude may write and which shell
+and dross calls it may run, each filtered through the enforcing decision so the
+list and the hook cannot disagree; an unlinked Claude gets its matched role plus
+how to link, and with no live session the prompt passes through untouched.
+
+- prompt_context.build — lua/codriver/hook/prompt_context.lua:291
+- bash.runnable_examples — lua/codriver/hook/bash.lua:276
+- dross_policy.allowed_calls — lua/codriver/hook/dross_policy.lua:137
+- codriver-prompt-hook (UserPromptSubmit entrypoint) — scripts/codriver-prompt-hook.lua:22
+- session.arm (registers UserPromptSubmit) — lua/codriver/session.lua:91
+- prompt_hook_check — tests/nvim/prompt_hook_check.lua:1
+- prompt_role_flip_check — tests/nvim/prompt_role_flip_check.lua:1
+- navigator_parity_check — tests/nvim/navigator_parity_check.lua:1
+
+_introduced navigator-writes · 32a35fb_
+
 ### Plugin setup
 
 `require("codriver").setup()` resolves options, runs the vendored setup inside
@@ -157,15 +177,20 @@ Neovim notification names the blocked operation without the user reading the
 Claude terminal. The read-only Bash allowlist can be extended per-session via
 `bash_allow` (additive only, never replacing the hardcoded floor), and
 `:checkhealth codriver` reports the effective allowlist so an addition is
-visible without reading config.
+visible without reading config. The hook resolves its session (linked,
+unlinked or none) through one shared resolver that also carries the payload's
+transcript path into the decision, and registering it leaves every other hook
+in `settings.local.json` intact.
 
-- decision.M.decide — lua/codriver/hook/decision.lua:178
-- bash.M.allows — lua/codriver/hook/bash.lua:113
-- bash.M.effective_allowlist — lua/codriver/hook/bash.lua:105
+- decision.M.decide — lua/codriver/hook/decision.lua:297
+- live.resolve — lua/codriver/hook/live.lua:121
+- bash.M.allows — lua/codriver/hook/bash.lua:304
+- bash.M.effective_allowlist — lua/codriver/hook/bash.lua:184
 - state.M.probe — lua/codriver/hook/state.lua:154
 - notify.M.refused — lua/codriver/hook/notify.lua:25
-- claude_settings.M.install — lua/codriver/hook/claude_settings.lua:198
-- codriver-hook decide (entrypoint) — scripts/codriver-hook.lua:228
+- claude_settings.M.install — lua/codriver/hook/claude_settings.lua:238
+- claude_settings is_hook_array_path — lua/codriver/hook/claude_settings.lua:103
+- codriver-hook live.resolve (entrypoint) — scripts/codriver-hook.lua:150
 - check_bash_allowlist — lua/codriver/health.lua:110
 - enforcement_write_check — tests/nvim/enforcement_write_check.lua:1
 - enforcement_bash_check — tests/nvim/enforcement_bash_check.lua:1
@@ -173,7 +198,7 @@ visible without reading config.
 - enforcement_notify_check — tests/nvim/enforcement_notify_check.lua:1
 - health_check — tests/nvim/health_check.lua:1
 
-_introduced role-enforcement · extended public-config-surface · 20d7db9_
+_introduced role-enforcement · extended public-config-surface · extended navigator-writes · 031fee6_
 
 ### Role visibility
 
@@ -206,11 +231,11 @@ _introduced session-bringup · 25388d7_
 
 Start brings the server up before the terminal, a second start reports the live
 session, stop clears both the lockfile and the selection autocmds, and every
-preflight re-arms the PreToolUse hook against `getcwd()` while stop clears the
-state file to disarm it.
+preflight re-arms codriver's PreToolUse, Stop and UserPromptSubmit hooks
+against `getcwd()` while stop clears the state file to disarm it.
 
-- session.ensure_server — lua/codriver/session.lua:132
-- session.arm — lua/codriver/session.lua:83
+- session.ensure_server — lua/codriver/session.lua:143
+- session.arm — lua/codriver/session.lua:91
 - session_lifecycle_check — tests/nvim/session_lifecycle_check.lua:90
 - enforcement_launch_check — tests/nvim/enforcement_launch_check.lua:1
 
@@ -298,11 +323,11 @@ live session matches.
 
 - state.scan — lua/codriver/hook/state.lua:116
 - unlinked.match — lua/codriver/hook/unlinked.lua:82
-- decision.decide_unlinked — lua/codriver/hook/decision.lua:245
+- decision.decide_unlinked — lua/codriver/hook/decision.lua:360
 - notify.unlinked — lua/codriver/hook/notify.lua:51
-- session.ensure_server (publishes project_dir) — lua/codriver/session.lua:162
-- codriver-hook unlinked path — scripts/codriver-hook.lua:244
-- notify_unlinked — scripts/codriver-hook.lua:139
+- session.ensure_server (publishes project_dir) — lua/codriver/session.lua:173
+- codriver-hook unlinked path — scripts/codriver-hook.lua:187
+- notify_unlinked — scripts/codriver-hook.lua:119
 - unlinked_e2e_check — tests/nvim/unlinked_e2e_check.lua:1
 
 _introduced unlinked-session-guard · 0a05b69_
@@ -331,18 +356,24 @@ _introduced session-bringup · 1c8b0fc_
 ### Write allowlist
 
 While Claude holds the navigator role, Edit/Write/MultiEdit/NotebookEdit calls
-targeting a path under a configured `write_allow` prefix are allowed without a
-human handover; everything else still denies exactly as before, and Bash stays
-governed solely by `bash_allow` regardless of write_allow. Matching is
-directory-prefix with a path-segment boundary (no glob), the list validates at
-`setup()` with the same rigor as `bash_allow`, and the configured prefixes
-round-trip through session state and survive a Neovim restart.
+are allowed only under its writable roots: `.dross/` (less `gate/` and
+`local.toml`), this project's Claude memory directory (taken from beside the
+payload's transcript, never re-derived), and each configured `write_allow`
+entry. Everything else still denies, and Bash stays governed solely by
+`bash_allow`. Targets are matched after resolving `..` and symlinks, with a
+path-segment boundary (no glob), so no root can be escaped; the list validates
+at `setup()` and round-trips through session state across a Neovim restart.
 
+- decision.writable_roots — lua/codriver/hook/decision.lua:174
+- decision.resolve_path — lua/codriver/hook/decision.lua:85
+- decision.memory_dir — lua/codriver/hook/decision.lua:152
+- decision.WRITE_TOOL_PATH_FIELD — lua/codriver/hook/decision.lua:53
 - config.CODRIVER_KEYS.write_allow — lua/codriver/config.lua:31
-- decision.WRITE_TOOL_PATH_FIELD·path_write_allowed — lua/codriver/hook/decision.lua:38
 - state.M.publish·state.M.probe write_allow field — lua/codriver/hook/state.lua:19
 - check_write_allowlist — lua/codriver/health.lua:116
-- hook_decision_spec — tests/codriver/hook_decision_spec.lua:182
+- write_corpus — tests/codriver/fixtures/write_corpus.lua:1
+- hook_decision_spec navigator writes — tests/codriver/hook_decision_spec.lua:458
+- enforcement_memory_check — tests/nvim/enforcement_memory_check.lua:1
 - hook_state_spec — tests/codriver/hook_state_spec.lua:160
 
-_introduced write-allowlist · 95dea16_
+_introduced write-allowlist · extended navigator-writes · d19e090_
