@@ -100,10 +100,7 @@ describe("codriver.hook.claude_settings", function()
       assert.equal(1, #codriver_entries(merged))
       assert.same(existing.hooks.PreToolUse, merged.hooks.PreToolUse)
       assert.is_table(merged.hooks.Stop)
-      assert.equal(
-        "nvim --clean -l scripts/codriver-review-hook.lua",
-        merged.hooks.Stop[1].hooks[1].command
-      )
+      assert.equal("nvim --clean -l scripts/codriver-review-hook.lua", merged.hooks.Stop[1].hooks[1].command)
     end)
 
     it("is idempotent for a Stop entry too", function()
@@ -148,7 +145,121 @@ describe("codriver.hook.claude_settings", function()
       local encoded = claude_settings.encode(doc)
 
       assert.is_truthy(encoded:find('"hooks": {', 1, true))
-      assert.is_truthy(encoded:find("  \"hooks\"", 1, true), "top-level keys are indented by exactly one level")
+      assert.is_truthy(encoded:find('  "hooks"', 1, true), "top-level keys are indented by exactly one level")
+    end)
+  end)
+
+  -- UserPromptSubmit (t-3): codriver's prompt hook merges like any other
+  -- event, and every hook array keeps its shape whatever the event is named.
+  describe("UserPromptSubmit and hook arrays for any event", function()
+    local PROMPT_COMMAND = "nvim --clean -l /new/root/scripts/codriver-prompt-hook.lua"
+    local STALE_PROMPT = "nvim --clean -l /old/root/scripts/codriver-prompt-hook.lua"
+
+    local function entry(command)
+      return { hooks = { { type = "command", command = command } } }
+    end
+
+    local function prompt_entries(doc)
+      local out = {}
+      for _, e in ipairs(doc.hooks.UserPromptSubmit) do
+        if e.hooks[1].command:find("codriver%-prompt%-hook%.lua") then
+          table.insert(out, e)
+        end
+      end
+      return out
+    end
+
+    it("round-trips an empty UserPromptSubmit and an empty SessionStart[i].hooks as []", function()
+      local existing = { hooks = { UserPromptSubmit = {}, SessionStart = { { hooks = {} } } } }
+      local encoded = claude_settings.encode(claude_settings.merge(existing, NEW_COMMAND, "PreToolUse"))
+      assert.is_truthy(encoded:find('"UserPromptSubmit": []', 1, true), encoded)
+      assert.is_truthy(
+        encoded:find('"SessionStart": [\n      {\n        "hooks": []\n      }\n    ]', 1, true),
+        encoded
+      )
+      assert.is_falsy(encoded:find("{}", 1, true), encoded)
+    end)
+
+    it("keeps an empty hooks array inside any event's entry, and an unknown event's empty array", function()
+      local encoded = claude_settings.encode({
+        hooks = { Notification = {}, PreCompact = { { matcher = "*", hooks = {} } } },
+      })
+      assert.is_truthy(encoded:find('"Notification": []', 1, true), encoded)
+      assert.is_truthy(encoded:find('"hooks": []', 1, true), encoded)
+      assert.is_truthy(encoded:find('"matcher": "*"', 1, true), encoded)
+    end)
+
+    it("never drops keys of a non-empty object at an array path", function()
+      local encoded = claude_settings.encode({ permissions = { allow = { odd = "x" } } })
+      assert.is_truthy(encoded:find('"odd": "x"', 1, true), encoded)
+    end)
+
+    it("keeps user and foreign entries deep-equal and in order, appending exactly one codriver entry", function()
+      -- Built twice: `reference` never reaches merge(), so an in-place edit of
+      -- the input arrays cannot also change what they are compared against.
+      local function fixture()
+        return {
+          hooks = {
+            UserPromptSubmit = { entry("~/bin/my-prompt.sh") },
+            PreToolUse = { entry("~/bin/pre.sh"), entry(NEW_COMMAND) },
+            Stop = { entry("~/bin/stop.sh") },
+            PostToolUse = { { matcher = "Edit", hooks = { { type = "command", command = "fmt" } } } },
+          },
+        }
+      end
+      local existing, reference = fixture(), fixture()
+      local user = reference.hooks.UserPromptSubmit[1]
+      local merged = claude_settings.merge(existing, PROMPT_COMMAND, "UserPromptSubmit")
+
+      assert.are.equal(2, #merged.hooks.UserPromptSubmit)
+      assert.are.same(user, merged.hooks.UserPromptSubmit[1])
+      assert.are.same(entry(PROMPT_COMMAND).hooks, merged.hooks.UserPromptSubmit[2].hooks)
+      assert.are.same(reference.hooks.PreToolUse, merged.hooks.PreToolUse)
+      assert.are.same(reference.hooks.Stop, merged.hooks.Stop)
+      assert.are.same(reference.hooks.PostToolUse, merged.hooks.PostToolUse)
+      assert.are.same(reference.hooks.UserPromptSubmit, existing.hooks.UserPromptSubmit, "merge mutated its input")
+
+      local again = claude_settings.merge(merged, PROMPT_COMMAND, "UserPromptSubmit")
+      assert.are.equal(1, #prompt_entries(again))
+      assert.are.same(user, again.hooks.UserPromptSubmit[1])
+      assert.are.equal(2, #again.hooks.UserPromptSubmit)
+    end)
+
+    it(
+      "replaces a stale codriver-prompt-hook.lua entry and keeps a user command that merely mentions codriver",
+      function()
+        local notes = entry("~/bin/codriver-notes.sh")
+        local existing = { hooks = { UserPromptSubmit = { entry(STALE_PROMPT), notes } } }
+        local merged = claude_settings.merge(existing, PROMPT_COMMAND, "UserPromptSubmit")
+
+        local found = prompt_entries(merged)
+        assert.are.equal(1, #found)
+        assert.are.equal(PROMPT_COMMAND, found[1].hooks[1].command)
+        assert.are.same(notes, merged.hooks.UserPromptSubmit[1])
+        assert.are.equal(2, #merged.hooks.UserPromptSubmit)
+      end
+    )
+
+    it("leaves hooks.PreToolUse, hooks.Stop and permissions.allow byte-identical after encode", function()
+      local function fixture()
+        return {
+          permissions = { allow = { "Bash(ls:*)" }, deny = {} },
+          hooks = {
+            PreToolUse = { entry(NEW_COMMAND) },
+            Stop = { { hooks = {} } },
+          },
+        }
+      end
+      local existing, reference = fixture(), fixture()
+      local merged = claude_settings.merge(existing, PROMPT_COMMAND, "UserPromptSubmit")
+      local function section(doc, key, sub)
+        local wrapper = { [key] = { [sub] = doc[key][sub] } }
+        return claude_settings.encode(wrapper)
+      end
+      assert.are.equal(section(reference, "hooks", "PreToolUse"), section(merged, "hooks", "PreToolUse"))
+      assert.are.equal(section(reference, "hooks", "Stop"), section(merged, "hooks", "Stop"))
+      assert.are.equal(section(reference, "permissions", "allow"), section(merged, "permissions", "allow"))
+      assert.is_truthy(section(merged, "hooks", "Stop"):find('"hooks": []', 1, true))
     end)
   end)
 end)
