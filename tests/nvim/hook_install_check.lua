@@ -41,6 +41,27 @@ vim.fn.chdir(PROJECT)
 
 local SETTINGS_PATH = PROJECT .. "/.claude/settings.local.json"
 
+-- 9. The user's own UserPromptSubmit hook, there before codriver ever arms: it
+-- must survive every arm() beside codriver's single entry (c-9).
+local USER_PROMPT_ENTRY = { hooks = { { type = "command", command = "~/bin/my-prompt.sh" } } }
+harness.write(SETTINGS_PATH, vim.json.encode({ hooks = { UserPromptSubmit = { USER_PROMPT_ENTRY } } }))
+
+---The codriver UserPromptSubmit entries, and whether the user's own survived.
+---@param settings table
+---@return table[] codriver, boolean user_kept
+local function prompt_entries(settings)
+  local codriver, user_kept = {}, false
+  for _, entry in ipairs(settings.hooks.UserPromptSubmit or {}) do
+    local cmd = entry.hooks and entry.hooks[1] and entry.hooks[1].command or ""
+    if cmd:find("codriver-prompt-hook.lua", 1, true) then
+      table.insert(codriver, entry)
+    elseif vim.deep_equal(entry, USER_PROMPT_ENTRY) then
+      user_kept = true
+    end
+  end
+  return codriver, user_kept
+end
+
 -- 1. Ordering, proven against the real install() rather than a recorder that
 -- stands in for it: wrapped, not replaced, so the file on disk is real too.
 local events = {}
@@ -74,11 +95,12 @@ require("codriver").setup({
 vim.cmd("CodriverStart")
 
 harness.expect(
-  #events == 3
+  #events == 4
     and events[1] == "claude_settings.install"
     and events[2] == "claude_settings.install"
-    and events[3] == "terminal.open",
-  "expected [claude_settings.install, claude_settings.install, terminal.open] (PreToolUse + Stop, then the "
+    and events[3] == "claude_settings.install"
+    and events[4] == "terminal.open",
+  "expected [claude_settings.install x3, terminal.open] (PreToolUse + Stop + UserPromptSubmit, then the "
     .. "terminal), got %s",
   vim.inspect(events)
 )
@@ -125,6 +147,34 @@ harness.expect_eq(
   "the registered Stop command failed to run: " .. tostring(stop_run_result.stderr)
 )
 
+-- Same claims, for the UserPromptSubmit hook (c-4, c-9): exactly one codriver
+-- entry, appended beside the user's own, naming a script that exists and runs.
+harness.expect_eq(#doc.hooks.UserPromptSubmit, 2, "expected the user's UserPromptSubmit entry plus codriver's")
+local prompt_codriver, prompt_user_kept = prompt_entries(doc)
+harness.expect_eq(#prompt_codriver, 1, "expected exactly one codriver UserPromptSubmit entry")
+harness.expect(prompt_user_kept, "the user's own UserPromptSubmit entry did not survive arm(): %s", vim.inspect(doc))
+local prompt_command = prompt_codriver[1].hooks[1].command
+local prompt_script_path = prompt_command:match("^nvim %-%-clean %-l (.+)$")
+harness.expect(
+  prompt_script_path ~= nil and prompt_script_path:match("/scripts/codriver%-prompt%-hook%.lua$") ~= nil,
+  "could not parse the prompt hook script path out of the registered command %q",
+  prompt_command
+)
+harness.expect_eq(
+  vim.fn.filereadable(prompt_script_path),
+  1,
+  "the registered UserPromptSubmit hook script does not exist at " .. tostring(prompt_script_path)
+)
+local prompt_run_result = harness.run(
+  { "nvim", "--clean", "-l", prompt_script_path },
+  { stdin = "{}", timeout = 10000 }
+)
+harness.expect_eq(
+  prompt_run_result.code,
+  0,
+  "the registered UserPromptSubmit command failed to run: " .. tostring(prompt_run_result.stderr)
+)
+
 -- 7. stop() disarms: the state file goes, even though the settings entry
 -- deliberately survives (settings_delivery's accepted cost).
 vim.cmd("CodriverStop")
@@ -140,6 +190,9 @@ harness.expect_eq(
   "a start/stop/start cycle must not leave two codriver PreToolUse entries"
 )
 harness.expect_eq(#doc_after_cycle.hooks.Stop, 1, "a start/stop/start cycle must not leave two codriver Stop entries")
+local cycle_codriver, cycle_user_kept = prompt_entries(doc_after_cycle)
+harness.expect_eq(#cycle_codriver, 1, "a start/stop/start cycle must not leave two codriver UserPromptSubmit entries")
+harness.expect(cycle_user_kept, "the user's UserPromptSubmit entry did not survive a start/stop/start cycle")
 
 vim.cmd("CodriverStop")
 
@@ -180,7 +233,8 @@ harness.expect_eq(
 
 harness.ok(
   "ensure_server() arms before the terminal opens (even on re-preflight), registers at vim.fn.getcwd() with a "
-    .. "command that actually runs, stays idempotent across a start/stop/start cycle, stop() disarms by clearing "
+    .. "command that actually runs (PreToolUse, Stop and UserPromptSubmit, the user's own prompt hook kept), stays "
+    .. "idempotent across a start/stop/start cycle, stop() disarms by clearing "
     .. "the state file, a non-default terminal cwd warns exactly once, and the developer's own repo settings file "
     .. "is never touched"
 )
