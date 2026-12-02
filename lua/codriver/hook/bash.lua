@@ -238,6 +238,68 @@ function M.evaluate(command, test_command, bash_allow)
   return { allow = true }
 end
 
+---The forbidden options of a read-only head, as `{ option, rule }` pairs —
+---a copy of the table segmentRefusal() checks, nil when the head has none.
+---@param head string
+---@return { [1]: string, [2]: string }[]?
+function M.forbidden_options(head)
+  local options = HEAD_FORBIDDEN_OPTIONS[head]
+  if not options then
+    return nil
+  end
+  local copy = {}
+  for i, entry in ipairs(options) do
+    copy[i] = { entry[1], entry[2] }
+  end
+  return copy
+end
+
+---@param set table<string, true>
+---@return string[]
+local function sorted_keys(set)
+  local out = {}
+  for key in pairs(set) do
+    table.insert(out, key)
+  end
+  table.sort(out)
+  return out
+end
+
+---One runnable example per allowance: each allowed head on its own, one
+---`git <sub>` per allowed git subcommand (bare `git` is refused), then the
+---exact test command. Every example is passed through evaluate(), so a
+---bash_allow entry the matcher would split or refuse ("a;b") is dropped.
+---Enumeration only: this never widens what evaluate() allows.
+---@param test_command string?
+---@param bash_allow table?
+---@return string[]
+function M.runnable_examples(test_command, bash_allow)
+  local allowlist = M.effective_allowlist(bash_allow)
+  local candidates = {}
+  for _, head in ipairs(sorted_keys(allowlist.heads)) do
+    if head ~= "git" then
+      table.insert(candidates, head)
+    end
+  end
+  if allowlist.heads.git then
+    for _, sub in ipairs(sorted_keys(allowlist.git_subcommands)) do
+      table.insert(candidates, "git " .. sub)
+    end
+  end
+
+  local out, seen = {}, {}
+  for _, candidate in ipairs(candidates) do
+    if not seen[candidate] and M.evaluate(candidate, nil, bash_allow).allow then
+      seen[candidate] = true
+      table.insert(out, candidate)
+    end
+  end
+  if type(test_command) == "string" and trimHelper(test_command) ~= "" and not seen[test_command] then
+    table.insert(out, test_command)
+  end
+  return out
+end
+
 ---Boolean form of evaluate(), kept for existing callers.
 function M.allows(command, test_command, bash_allow)
   return M.evaluate(command, test_command, bash_allow).allow

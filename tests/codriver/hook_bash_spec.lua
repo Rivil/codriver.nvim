@@ -303,4 +303,141 @@ describe("codriver.hook.bash", function()
       assert.is_true(allowlist.git_subcommands.stash, "the addition is present")
     end)
   end)
+
+  -- Enumeration for the prompt context (t-2): listings built from the same
+  -- tables the matchers read, so what Claude is told it may run is what the
+  -- hook lets it run. Policy is unchanged; these only read it out.
+  describe("enumeration", function()
+    local dross_policy = require("codriver.hook.dross_policy")
+
+    local function expand(calls)
+      local out = {}
+      for _, group in ipairs(calls.groups) do
+        table.insert(out, "dross " .. group)
+      end
+      for group, verbs in pairs(calls.verbs) do
+        for _, verb in ipairs(verbs) do
+          table.insert(out, ("dross %s %s"):format(group, verb))
+        end
+      end
+      return out
+    end
+
+    it("allowed_calls(): every whole group and per-verb call passes both matchers", function()
+      local calls = expand(dross_policy.allowed_calls())
+      assert.is_true(#calls > 20, "expected the full planning surface")
+      for _, command in ipairs(calls) do
+        assert.is_true(dross_policy.evaluate(command).allow, command .. " is listed but dross_policy refuses it")
+        assert.is_true(bash.evaluate(command, TEST_COMMAND).allow, command .. " is listed but bash refuses it")
+      end
+    end)
+
+    it("allowed_calls() contains no driver-only group or verb", function()
+      local listed = {}
+      for _, command in ipairs(expand(dross_policy.allowed_calls())) do
+        listed[command] = true
+      end
+      for _, command in ipairs({
+        "dross execute",
+        "dross gate",
+        "dross trust",
+        "dross quick",
+        "dross review",
+        "dross task status",
+        "dross task next",
+        "dross changes record",
+        "dross env set",
+        "dross remote grant",
+      }) do
+        assert.is_nil(listed[command], command .. " must never be listed as runnable")
+      end
+      local driver_only = expand(dross_policy.driver_only())
+      assert.is_true(#driver_only > 0)
+      for _, command in ipairs(driver_only) do
+        assert.is_nil(listed[command], command .. " is both driver-only and listed")
+        assert.is_false(dross_policy.evaluate(command .. " x").allow, command .. " must be refused")
+      end
+    end)
+
+    it("driver_only() names every refused group and deny verb", function()
+      local driver_only = dross_policy.driver_only()
+      for _, group in ipairs({ "execute", "gate", "trust", "quick", "review" }) do
+        local found = false
+        for _, g in ipairs(driver_only.groups) do
+          found = found or g == group
+        end
+        assert.is_true(found, group)
+      end
+      assert.are.same({ "check", "dispatch", "next", "status" }, driver_only.verbs.task)
+      assert.are.same({ "record" }, driver_only.verbs.changes)
+      assert.is_nil(driver_only.verbs.phase, "phase has no deny verbs")
+    end)
+
+    it("no per-verb group appears as a whole group", function()
+      local groups = {}
+      for _, group in ipairs(dross_policy.allowed_calls().groups) do
+        groups[group] = true
+      end
+      for _, group in ipairs({ "phase", "task", "changes", "stack", "env", "remote" }) do
+        assert.is_nil(groups[group], group .. " is decided per verb and must not be listed bare")
+        assert.is_table(dross_policy.allowed_calls().verbs[group], group .. " verbs must be listed")
+      end
+    end)
+
+    it("runnable_examples(): never bare git, one git <sub> per allowed subcommand, each passing evaluate", function()
+      local bash_allow = { git_subcommands = { "stash" } }
+      local examples = bash.runnable_examples(TEST_COMMAND, bash_allow)
+      local listed = {}
+      for _, command in ipairs(examples) do
+        assert.are_not.equal("git", command)
+        assert.is_nil(listed[command], command .. " listed twice")
+        listed[command] = true
+        assert.is_true(bash.evaluate(command, TEST_COMMAND, bash_allow).allow, command)
+      end
+      for sub in pairs(bash.effective_allowlist(bash_allow).git_subcommands) do
+        assert.is_true(listed["git " .. sub], "git " .. sub .. " missing")
+      end
+      for _, head in ipairs({ "rg", "grep", "find", "ls", "cat", "head", "wc" }) do
+        assert.is_true(listed[head], head .. " missing")
+      end
+      assert.are.equal(TEST_COMMAND, examples[#examples], "the test command appears verbatim")
+    end)
+
+    it('runnable_examples(): bash_allow heads {"jq", "a;b"} lists jq but not a;b', function()
+      local examples = bash.runnable_examples(nil, { heads = { "jq", "a;b" } })
+      local listed = {}
+      for _, command in ipairs(examples) do
+        listed[command] = true
+      end
+      assert.is_true(listed.jq)
+      assert.is_nil(listed["a;b"])
+      assert.is_nil(listed.a)
+    end)
+
+    it("runnable_examples(): no test command listed when none is configured", function()
+      for _, command in ipairs(bash.runnable_examples(nil, nil)) do
+        assert.are_not.equal(TEST_COMMAND, command)
+      end
+    end)
+
+    it("forbidden_options(head) is the matcher's table, and find -exec is still refused", function()
+      assert.are.same({
+        { "-delete", "find -delete deletes files" },
+        { "-exec", "find -exec/-execdir runs a command per file" },
+        { "-ok", "find -ok/-okdir runs a command per file" },
+        { "-fprint", "find -fprint/-fprint0/-fprintf writes a file" },
+        { "-fls", "find -fls writes a file" },
+      }, bash.forbidden_options("find"))
+      assert.are.same({ { "--pre", "rg --pre runs a command per file" } }, bash.forbidden_options("rg"))
+      assert.are.same({ { "--output", "git --output writes a file" } }, bash.forbidden_options("git"))
+      assert.is_nil(bash.forbidden_options("ls"))
+
+      -- A copy: mutating it cannot loosen the matcher.
+      bash.forbidden_options("find")[2][1] = "-nothing"
+      assert.is_false(bash.evaluate("find . -exec rm {} \\;", TEST_COMMAND).allow)
+      for _, entry in ipairs(bash.forbidden_options("find")) do
+        assert.is_false(bash.evaluate("find . " .. entry[1] .. " x", TEST_COMMAND).allow, entry[1])
+      end
+    end)
+  end)
 end)
