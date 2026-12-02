@@ -1,0 +1,350 @@
+require("tests.busted_setup")
+
+local bash = require("codriver.hook.bash")
+local corpus = require("tests.codriver.fixtures.write_corpus")
+local decision = require("codriver.hook.decision")
+local prompt_context = require("codriver.hook.prompt_context")
+
+-- build() is pure: everything it lists is checked here against the very
+-- decision core the PreToolUse hook enforces with, so listing and enforcement
+-- cannot drift (c-5, c-10). The shared write corpus supplies the paths.
+
+local TEST_COMMAND = "mise run test"
+
+local function navigator(extra)
+  local session = corpus.session()
+  session.test_command = TEST_COMMAND
+  for key, value in pairs(extra or {}) do
+    session[key] = value
+  end
+  return session
+end
+
+local function linked(session, ctx)
+  return { kind = "linked", sessions = { session }, ctx = ctx or corpus.ctx() }
+end
+
+local function unlinked(sessions, ctx)
+  return { kind = "unlinked", sessions = sessions, ctx = ctx or corpus.ctx() }
+end
+
+---@param text string
+---@return string[]
+local function lines_of(text)
+  local out = {}
+  for line in (text .. "\n"):gmatch("(.-)\n") do
+    table.insert(out, line)
+  end
+  return out
+end
+
+local function extend(dst, src)
+  for _, item in ipairs(src) do
+    table.insert(dst, item)
+  end
+end
+
+---@param line string
+---@return string[]
+local function spans_in(line)
+  local out = {}
+  for s in line:gmatch("`([^`]*)`") do
+    table.insert(out, s)
+  end
+  return out
+end
+
+---The "- " lines directly under `heading`.
+---@param text string
+---@param heading string
+---@return string[]
+local function section(text, heading)
+  local out, inside = {}, false
+  for _, line in ipairs(lines_of(text)) do
+    if line == heading then
+      inside = true
+    elseif inside then
+      if line:sub(1, 2) ~= "- " then
+        break
+      end
+      table.insert(out, line)
+    end
+  end
+  return out
+end
+
+---Listed write locations: the first span of each Writes line.
+local function writes(text)
+  local out = {}
+  for _, line in ipairs(section(text, prompt_context.WRITES_HEADING)) do
+    local first = spans_in(line)[1]
+    if first then
+      table.insert(out, first)
+    end
+  end
+  return out
+end
+
+local function refused(text)
+  local out = {}
+  for _, line in ipairs(section(text, prompt_context.REFUSED_HEADING)) do
+    extend(out, spans_in(line))
+  end
+  return out
+end
+
+---Every runnable command: backticked shell spans plus the compact dross
+---lines expanded to `dross <group>` / `dross <group> <verb>`.
+local function commands(text)
+  local out = {}
+  for _, line in ipairs(section(text, prompt_context.SHELL_HEADING)) do
+    local groups = line:sub(1, #prompt_context.DROSS_GROUPS_PREFIX) == prompt_context.DROSS_GROUPS_PREFIX
+    local verbs = line:sub(1, #prompt_context.DROSS_VERBS_PREFIX) == prompt_context.DROSS_VERBS_PREFIX
+    local driver_only = line:sub(1, #prompt_context.DROSS_DRIVER_ONLY_PREFIX) == prompt_context.DROSS_DRIVER_ONLY_PREFIX
+    if groups then
+      for group in line:sub(#prompt_context.DROSS_GROUPS_PREFIX + 1):gmatch("[^, ]+") do
+        table.insert(out, "dross " .. group)
+      end
+    elseif verbs then
+      for entry in line:sub(#prompt_context.DROSS_VERBS_PREFIX + 1):gmatch("[^;]+") do
+        local group, list = entry:match("^%s*(%S+)%s+(%S+)%s*$")
+        assert.is_not_nil(group, "unparsable dross verbs entry: " .. entry)
+        for verb in list:gmatch("[^|]+") do
+          table.insert(out, "dross " .. group .. " " .. verb)
+        end
+      end
+    elseif not driver_only then
+      extend(out, spans_in(line))
+    end
+  end
+  return out
+end
+
+local function probe(location)
+  return (location:sub(-1) == "/" and location or location .. "/") .. "probe.md"
+end
+
+local function decide_write(path, session, ctx)
+  return decision.decide({ tool = "Write", tool_input = { file_path = path } }, session, ctx or corpus.ctx())
+end
+
+local function resolve(path, ctx)
+  return decision.resolve_path(path, ctx.cwd, ctx.realpath)
+end
+
+describe("codriver.hook.prompt_context", function()
+  it("returns nil with no live session (c-7)", function()
+    assert.is_nil(prompt_context.build(nil))
+    assert.is_nil(prompt_context.build({ kind = "none", sessions = {}, ctx = corpus.ctx() }))
+    assert.is_nil(prompt_context.build({}))
+  end)
+
+  describe("driver", function()
+    it("names the role and lists nothing (driver_context)", function()
+      local text = prompt_context.build(linked({ live = true, role = "driver", write_allow = { "notes" } }))
+      assert.is_truthy(text:find("driver", 1, true))
+      assert.is_truthy(text:find("no write restrictions", 1, true))
+      assert.is_nil(text:find(".dross", 1, true))
+      assert.is_nil(text:find(corpus.MEMORY, 1, true))
+      assert.is_nil(text:find("notes", 1, true))
+      assert.is_nil(text:find("`", 1, true))
+      assert.is_nil(text:find(TEST_COMMAND, 1, true))
+    end)
+  end)
+
+  describe("navigator", function()
+    local session = navigator()
+    local ctx = corpus.ctx()
+    local text = prompt_context.build(linked(session, ctx))
+
+    it("names the role", function()
+      assert.is_truthy(text:find("navigator", 1, true))
+    end)
+
+    it("lists only locations the hook allows a write under (c-5)", function()
+      local listed = writes(text)
+      assert.is_true(#listed >= 3, "expected .dross/, memory and notes, got: " .. table.concat(listed, " | "))
+      for _, location in ipairs(listed) do
+        assert.are.equal("allow", decide_write(probe(location), session, ctx).permission, location)
+      end
+    end)
+
+    it("names the .dross/ exclusions, and each denies", function()
+      local excluded = refused(text)
+      local root = corpus.ROOT .. "/.dross/"
+      assert.are.same({ root .. "gate/", root .. "local.toml" }, excluded)
+      assert.are.equal("deny", decide_write(probe(excluded[1]), session, ctx).permission)
+      assert.are.equal("deny", decide_write(excluded[2], session, ctx).permission)
+    end)
+
+    it("lists a location covering every corpus path decide allows (c-5 bijection)", function()
+      local listed = {}
+      for _, location in ipairs(writes(text)) do
+        table.insert(listed, resolve(location, ctx))
+      end
+      local allowed = 0
+      for _, case in ipairs(corpus.paths) do
+        local path = case[1]
+        if decide_write(path, session, ctx).permission == "allow" then
+          allowed = allowed + 1
+          local target = resolve(path, ctx)
+          local covered = false
+          for _, location in ipairs(listed) do
+            if target == location or target:sub(1, #location + 1) == location .. "/" then
+              covered = true
+            end
+          end
+          assert.is_true(covered, "allowed but not listed: " .. path)
+        end
+      end
+      assert.is_true(allowed > 0)
+    end)
+
+    it("lists the memory directory beside the transcript, verbatim", function()
+      assert.is_truthy(text:find("`" .. corpus.MEMORY .. "/`", 1, true))
+    end)
+
+    it("lists no memory directory without a transcript_path, which also denies", function()
+      local no_transcript = corpus.ctx()
+      no_transcript.transcript_path = nil
+      local bare = prompt_context.build(linked(session, no_transcript))
+      assert.is_nil(bare:find(corpus.MEMORY, 1, true))
+      assert.is_nil(bare:find("memory", 1, true))
+      assert.are.equal("deny", decide_write(corpus.MEMORY .. "/x.md", session, no_transcript).permission)
+    end)
+
+    it("lists only commands the hook runs, the test command verbatim (c-10)", function()
+      local allow = { heads = { "jq", "a;b" } }
+      local with_allow = navigator({ bash_allow = allow })
+      local full = prompt_context.build(linked(with_allow, ctx))
+      local listed = commands(full)
+      assert.is_true(#listed > 10)
+      local seen = {}
+      for _, command in ipairs(listed) do
+        seen[command] = true
+        assert.is_true(bash.evaluate(command, TEST_COMMAND, allow).allow, command)
+        assert.are.equal(
+          "allow",
+          decision.decide({ tool = "Bash", tool_input = { command = command } }, with_allow, ctx).permission,
+          command
+        )
+      end
+      assert.is_true(seen[TEST_COMMAND], "the test command is not listed")
+      assert.is_truthy(full:find("`" .. TEST_COMMAND .. "`", 1, true))
+      assert.is_true(seen.jq, "a bash_allow head is not listed")
+      assert.is_nil(seen["a;b"])
+      assert.is_true(seen["git status"])
+      assert.is_true(seen["dross validate"])
+      assert.is_true(seen["dross task show"])
+    end)
+
+    it("never presents a refused command as runnable", function()
+      local listed = commands(text)
+      for _, forbidden in ipairs({ "git", "dross execute", "dross gate", "dross task status", "dross task", "dross" }) do
+        for _, command in ipairs(listed) do
+          assert.are_not.equal(forbidden, command)
+        end
+      end
+    end)
+
+    it("names the forbidden options of a listed head", function()
+      assert.is_truthy(text:find("`find` — never with -delete, -exec", 1, true))
+    end)
+
+    it("renders paths with spaces and non-ASCII verbatim", function()
+      local odd = {
+        project_root = "/w/my proj é 日本",
+        cwd = "/w/my proj é 日本",
+        transcript_path = "/c/projects/-w-my proj é 日本 %/s.jsonl",
+        realpath = function() end,
+      }
+      local odd_text = prompt_context.build(linked(navigator({ write_allow = { "notes dir" } }), odd))
+      assert.is_truthy(odd_text:find("`/w/my proj é 日本/.dross/`", 1, true))
+      assert.is_truthy(odd_text:find("`/c/projects/-w-my proj é 日本 %/memory/`", 1, true))
+      assert.is_truthy(odd_text:find("`/w/my proj é 日本/notes dir`", 1, true))
+      for _, location in ipairs(writes(odd_text)) do
+        assert.are.equal(
+          "allow",
+          decide_write(probe(location), navigator({ write_allow = { "notes dir" } }), odd).permission,
+          location
+        )
+      end
+    end)
+  end)
+
+  describe("unknown role", function()
+    it("does not raise, says so and lists nothing", function()
+      for _, role in ipairs({ "banana", false }) do
+        local session = { live = true, role = role or nil, write_allow = { "notes" } }
+        local ok, text = pcall(prompt_context.build, linked(session))
+        assert.is_true(ok, tostring(text))
+        assert.is_truthy(text:find("could not be determined", 1, true))
+        assert.is_truthy(text:find("refuses every tool call", 1, true))
+        assert.is_nil(text:find("`", 1, true))
+        assert.is_nil(text:find(".dross", 1, true))
+      end
+    end)
+  end)
+
+  describe("unlinked", function()
+    local A = navigator({ write_allow = { "notes" } })
+    local B = navigator({ write_allow = { "notes/sub", "docs" } })
+    local C = { live = true, role = "driver" }
+
+    it("lists the intersection of the matched sessions, with the :CodriverStart note", function()
+      local sessions = { A, B, C }
+      local ctx = corpus.ctx()
+      local text = prompt_context.build(unlinked(sessions, ctx))
+      assert.is_truthy(text:find("navigator", 1, true))
+      assert.is_truthy(text:find(":CodriverStart", 1, true))
+      assert.is_truthy(text:find(decision.UNLINKED_NOTE, 1, true))
+
+      local listed = {}
+      for _, location in ipairs(writes(text)) do
+        listed[location] = true
+        assert.are.equal(
+          "allow",
+          decision.decide_unlinked({ tool = "Write", tool_input = { file_path = probe(location) } }, sessions, ctx).permission,
+          location
+        )
+      end
+      assert.is_true(listed[corpus.ROOT .. "/notes/sub"])
+      assert.is_nil(listed[corpus.ROOT .. "/notes"])
+      assert.is_nil(listed[corpus.ROOT .. "/docs"])
+      assert.is_true(listed[corpus.MEMORY .. "/"])
+
+      for _, command in ipairs(commands(text)) do
+        assert.are.equal(
+          "allow",
+          decision.decide_unlinked({ tool = "Bash", tool_input = { command = command } }, sessions, ctx).permission,
+          command
+        )
+      end
+    end)
+
+    it("lists no test command when the navigators disagree on it", function()
+      local one = navigator({ test_command = "make test" })
+      local two = navigator({ test_command = "npm test" })
+      local text = prompt_context.build(unlinked({ one, two }))
+      assert.is_nil(text:find("make test", 1, true))
+      assert.is_nil(text:find("npm test", 1, true))
+      assert.is_true(#commands(text) > 0)
+    end)
+
+    it("says the role could not be determined when any session's role is unknown", function()
+      local text = prompt_context.build(unlinked({ A, { live = true, role = "banana" } }))
+      assert.is_truthy(text:find("could not be determined", 1, true))
+      assert.is_truthy(text:find("refuses every tool call", 1, true))
+      assert.is_nil(text:find("`", 1, true))
+      assert.is_nil(text:find("you are the navigator", 1, true))
+      assert.is_truthy(text:find(":CodriverStart", 1, true))
+    end)
+
+    it("gives the driver text when every session drives", function()
+      local text = prompt_context.build(unlinked({ C, { live = true, role = "driver" } }))
+      assert.is_truthy(text:find("no write restrictions", 1, true))
+      assert.is_nil(text:find("`", 1, true))
+      assert.is_truthy(text:find(":CodriverStart", 1, true))
+    end)
+  end)
+end)
