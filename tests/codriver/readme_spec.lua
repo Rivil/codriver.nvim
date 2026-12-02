@@ -75,3 +75,37 @@ describe("README Options section", function()
     assert.is_true(test_command_pos < bash_allow_pos, "test_command must appear before bash_allow")
   end)
 end)
+
+describe("README navigator writes and prompt context", function()
+  -- Lua comment markers stripped and whitespace collapsed first, so a claim
+  -- wrapped across lines of the Options example (or of a paragraph) is still
+  -- found as one phrase.
+  local flat = read_readme():gsub("\n%s*%-%-", " "):gsub("%s+", " "):lower()
+
+  it("names Claude's memory directory as navigator-writable", function()
+    assert.is_truthy(flat:find("claude's memory directory", 1, true), "README must name Claude's memory directory")
+    assert.is_truthy(
+      flat:find("writes only to", 1, true),
+      "README must say where the navigator writes, the memory directory among them"
+    )
+  end)
+
+  it("states write_allow matches the resolved target, naming .. and symlinks", function()
+    assert.is_truthy(flat:find("resolved target", 1, true), "README must state write_allow matches the resolved target")
+    assert.is_truthy(flat:find("`..`", 1, true), "README must name `..` as resolved before matching")
+    assert.is_truthy(flat:find("symlink", 1, true), "README must name symlinks as resolved before matching")
+  end)
+
+  it("states every prompt in a live session carries the current role", function()
+    assert.is_truthy(flat:find("every prompt", 1, true), "README must say every prompt carries codriver context")
+    assert.is_truthy(flat:find("current role", 1, true), "README must say that context names the current role")
+  end)
+
+  it("drops the stale navigator-cannot-write claims", function()
+    assert.is_nil(
+      flat:find("nothing is writable while navigator", 1, true),
+      "stale: nothing is writable while navigator"
+    )
+    assert.is_nil(flat:find("can read and advise but not write", 1, true), "stale: can read and advise but not write")
+  end)
+end)

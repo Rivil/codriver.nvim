@@ -22,8 +22,9 @@ Three things it does that other Neovim AI plugins do not:
 
 - **Turn-taking is first-class.** Explicit driver/navigator roles with a
   deliberate handoff, enforced rather than prompted. In navigator mode Claude's
-  Edit/Write capability is withdrawn at the harness level, so the role cannot
-  drift. Every competitor is stateless about who holds the keyboard.
+  Edit/Write capability is withdrawn at the harness level, except for dross
+  planning state, its memory directory and your `write_allow` entries, so the
+  role cannot drift. Every competitor is stateless about who holds the keyboard.
 - **dross-native task splitting.** The pairing session binds to a real dross
   phase and task graph; you and Claude split tracked work items and the plugin
   knows which are whose.
@@ -97,9 +98,12 @@ require("codriver").setup({
   -- prefixes is allowed without a handover. Matched with a segment boundary,
   -- not glob and not a raw string prefix: the entry "notes" matches "notes"
   -- itself and anything under "notes/", but never "notes-leak/x".
+  -- Matched against the resolved target: `..` is collapsed and symlinks are
+  -- followed before matching, so "notes/../lua/x.lua", or a symlink under
+  -- notes/ that points elsewhere, is refused.
   -- Does not extend to Bash — a shell write is still governed solely by
-  -- `bash_allow`, even against a path this list covers. Omit it and nothing
-  -- is writable while navigator, same as before this option existed.
+  -- `bash_allow`, even against a path this list covers. Omit it and the
+  -- navigator writes only to .dross/ and Claude's memory directory.
   write_allow = { "notes" },
 
   -- Default keymaps for CodriverSend/CodriverSendText, reachable without
@@ -137,11 +141,22 @@ environment variables, port, or lockfile path by hand.
 | `:CodriverHandover`                         | Toggle the keyboard: hand it to Claude, or take it back |
 | `:CodriverTakeback`                         | Take the keyboard back (never hands it over)            |
 
-Claude starts as the **navigator**: it can read and advise but not write.
+Claude starts as the **navigator**: it reads and advises, and writes only to
+dross planning state (`.dross/`, except `.dross/gate/` and `.dross/local.toml`),
+Claude's memory directory for this project (the `memory/` beside its session
+transcript) and your `write_allow` entries. Everything else, and every shell
+command off the read-only allowlist, is refused by codriver's hook.
 `:CodriverHandover` makes it the **driver**, so its edits go through, and
 running it again hands the keyboard back to you. `:CodriverTakeback` only
 goes one way, so it is safe to run when you don't know the current role. The
 winbar shows which role Claude holds.
+
+Every prompt you submit in a live session carries codriver context naming
+Claude's current role, read at the moment you submit, so the first prompt
+after a handover names the new one. While navigator, that context also lists
+exactly where Claude may write and which shell and dross commands it may run:
+the same lists the hook enforces. A Claude not started from `:CodriverStart`
+gets the same context, plus a note on how to link it.
 
 `:CodriverStatus` reports listening and connected as two distinguishable
 states — a server that is up with nothing attached never reads as "Claude
