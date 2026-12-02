@@ -1,0 +1,203 @@
+[verify]
+  phase = "navigator-writes"
+  generated_at = 2026-12-02T16:21:33.719135Z
+  verdict = "pass"
+  finalized = true
+  finalized_at = 2026-12-02T16:28:14.14753Z
+  measured_commit = "d1a4abaa4581e80a44915778634355ed87d067a4"
+  measured_tree = "8eed2e8b02c326bba2e0ecbdb7110cc7ff371ef6"
+
+[summary]
+  mutation_status = "skipped"
+  measured_on = "local"
+  mutation_score = 0.0
+  mutants_killed = 0
+  mutants_survived = 0
+  mutants_not_covered = 0
+  mutants_no_block = 0
+  mutants_test_gap = 0
+  mutants_in_scope = 0
+  unclassified_in_scope = 0
+  criteria_total = 10
+  criteria_covered = 10
+  criteria_uncovered = 0
+
+[[criterion]]
+  id = "c-1"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:it('allows all four write tools into this project's memory directory, each through its own path field')", "tests/nvim/enforcement_memory_check.lua:expect_allow Write/Edit/MultiEdit/NotebookEdit to memory/MEMORY.md (real hook subprocess)"]
+  notes = "all four tools, each via its own path field, unit and through the real hook; also before memory/ exists"
+
+[[criterion]]
+  id = "c-2"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:it('decides every corpus path as listed (c-1, c-2, c-3)')", "tests/codriver/hook_decision_spec.lua:it('denies a memory directory that is itself a symlink out of its parent')", "tests/nvim/enforcement_memory_check.lua:expect_deny_intact memory/out symlink, memory/../x.jsonl, other slug's memory, settings.json"]
+  notes = "corpus denies transcript, other project's memory, settings.json, .., symlink; e2e checks target sha unchanged"
+
+[[criterion]]
+  id = "c-3"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:it('denies notes/../lua/x.lua under write_allow {notes} (lexical match allowed it)')", "tests/codriver/hook_decision_spec.lua:it('denies writes through a symlink or dangling link under write_allow; keeps the boundary')", "tests/nvim/enforcement_memory_check.lua:expect_deny notes/link/x.lua and notes/../lua/x.lua"]
+  notes = "resolved-target matching proven with real symlinks; outside dir asserted untouched"
+
+[[criterion]]
+  id = "c-4"
+  status = "covered"
+  tests = ["tests/nvim/prompt_hook_check.lua:linked navigator / linked driver / unlinked context", "tests/codriver/hook_prompt_context_spec.lua:describe('navigator'):it('names the role'), describe('driver'):it('names the role and lists nothing')"]
+  notes = "real UserPromptSubmit subprocess emits one hookSpecificOutput naming navigator/driver, unlinked included"
+
+[[criterion]]
+  id = "c-5"
+  status = "covered"
+  tests = ["tests/codriver/hook_prompt_context_spec.lua:it('lists only locations the hook allows a write under (c-5)')", "tests/codriver/hook_prompt_context_spec.lua:it('lists a location covering every corpus path decide allows (c-5 bijection)')", "tests/codriver/hook_prompt_context_spec.lua:it('names the .dross/ exclusions, and each denies')", "tests/nvim/navigator_parity_check.lua:every listed location replayed through the real PreToolUse hook"]
+  notes = "both directions: listed=>allowed (unit + cross-process parity), allowed=>listed over the corpus; exclusions deny"
+
+[[criterion]]
+  id = "c-6"
+  status = "covered"
+  tests = ["tests/nvim/prompt_role_flip_check.lua:first prompt after :CodriverHandover / :CodriverTakeback / second handover"]
+  notes = "real commands flip role in a live setup(); the very next hook run must name the new role"
+
+[[criterion]]
+  id = "c-7"
+  status = "covered"
+  tests = ["tests/nvim/prompt_hook_check.lua:expect_silent missing state file / no session containing project / dead-pid record", "tests/codriver/hook_prompt_context_spec.lua:it('returns nil with no live session (c-7)')"]
+  notes = "stdout empty and exit 0 for every no-live-session shape, plus corrupt/unparsable inputs"
+
+[[criterion]]
+  id = "c-8"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:describe('memory_dir'):it('is memory/ beside the transcript, byte-for-byte, for any characters in the parent (c-8)')", "tests/nvim/enforcement_memory_check.lua:project path with . _ space non-ASCII; cwd-derived slug memory denied", "tests/nvim/navigator_parity_check.lua:section 3 memory write in the special-char project"]
+  notes = "memory dir taken from transcript_path per locked memory_dir_source; special-char paths exercised end to end"
+
+[[criterion]]
+  id = "c-9"
+  status = "covered"
+  tests = ["tests/codriver/hook_claude_settings_spec.lua:it('keeps user and foreign entries deep-equal and in order, appending exactly one codriver entry')", "tests/codriver/hook_claude_settings_spec.lua:it('replaces a stale codriver-prompt-hook.lua entry and keeps a user command that merely mentions codriver')", "tests/nvim/navigator_parity_check.lua:user's own UserPromptSubmit entry survives arm()"]
+  notes = "compares against an independently built reference fixture (round-1 aliasing FLAG fixed); e2e through arm()"
+
+[[criterion]]
+  id = "c-10"
+  status = "covered"
+  tests = ["tests/codriver/hook_prompt_context_spec.lua:it('lists only commands the hook runs, the test command verbatim (c-10)')", "tests/codriver/hook_prompt_context_spec.lua:it('never presents a refused command as runnable')", "tests/codriver/hook_bash_spec.lua:describe('enumeration')", "tests/nvim/navigator_parity_check.lua:every listed command replayed through the real PreToolUse hook"]
+  notes = "read-only/git, test command and dross planning calls listed; each passes evaluate, decide and the real hook"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped README.md: no mutation adapter for .md"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/bash.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/claude_settings.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/decision.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/dross_policy.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/live.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/prompt_context.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/init.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/session.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped scripts/codriver-hook.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped scripts/codriver-prompt-hook.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/fixtures/write_corpus.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_bash_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_claude_settings_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_decision_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_prompt_context_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/readme_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/session_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/enforcement_memory_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/harness.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/hook_install_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/navigator_parity_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/prompt_hook_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/prompt_role_flip_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "mutation skipped: no mutation adapter for .lua or .md — every in-scope file was skipped, 0 mutants; verdict rests on criterion coverage alone"
+
+[[finding]]
+  severity = "NOTE"
+  text = "full suite observed green this session (dross test --local, exit 0) at measured_commit d1a4aba"
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-8 relies on the locked memory_dir_source decision (memory dir = transcript parent/memory); autoMemoryDirectory relocation and git-root keying are deferred to external-terminal-tmux and fail closed"
+
+[[finding]]
+  severity = "NOTE"
+  text = "t-6 review FLAG still open: scripts/codriver-prompt-hook.lua drops a pcall failure with no stderr line; fail-open stdout is correct (c-7), only diagnosability is affected"
+
+[[finding]]
+  severity = "NOTE"
+  text = "t-7 round-2 review FLAG still open: readme_spec checks \"claude's memory directory\" and \"writes only to\" separately; README itself is correct (README.md:23-26); documentation test, no criterion depends on it"
+
+[[finding]]
+  severity = "NOTE"
+  text = "t-1 review FLAG still open: decision.writable_roots silently drops non-string/empty/unresolvable write_allow entries without a comment; fails closed"
