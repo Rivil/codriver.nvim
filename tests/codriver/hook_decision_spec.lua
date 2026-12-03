@@ -179,6 +179,49 @@ describe("codriver.hook.decision", function()
       )
     end)
 
+    describe("scoped test commands", function()
+      -- Shaped like a probed record: test_commands are runnable in this
+      -- project, test_commands_elsewhere are pinned only to other projects.
+      local SCOPED = {
+        live = true,
+        role = "navigator",
+        test_command = TEST_COMMAND,
+        test_commands = { "make check" },
+        test_commands_elsewhere = { "cargo test" },
+      }
+      local SCOPED_WORDING = "scoped to other projects"
+
+      it("allows test_command and every test_commands entry; a chain on one still denies (c-2)", function()
+        assert.are.equal("allow", decide("Bash", { command = TEST_COMMAND }, SCOPED).permission)
+        assert.are.equal("allow", decide("Bash", { command = "make check" }, SCOPED).permission)
+        assert.are.equal("deny", decide("Bash", { command = "make check; rm -rf x" }, SCOPED).permission)
+      end)
+
+      it("denies a command only in test_commands_elsewhere, saying it is scoped to other projects (c-3)", function()
+        local result = decide("Bash", { command = "  cargo test " }, SCOPED)
+
+        assert.are.equal("deny", result.permission)
+        assert.is_truthy(result.reason:find(SCOPED_WORDING, 1, true), result.reason)
+        assert.is_falsy(result.reason:find("not on the read-only shell allowlist", 1, true), result.reason)
+        assert.is_truthy(result.reason:find(":CodriverHandover", 1, true), "still the navigator refusal")
+      end)
+
+      it("denies a command in neither list with the ordinary allowlist rule, never the scoped wording", function()
+        for _, command in ipairs({ "npm test", "cargo test --release", "cargo test; rm x" }) do
+          local result = decide("Bash", { command = command }, SCOPED)
+          assert.are.equal("deny", result.permission, command)
+          assert.is_falsy(result.reason:find(SCOPED_WORDING, 1, true), command .. ": " .. result.reason)
+        end
+        local plain = decide("Bash", { command = "npm test" }, SCOPED)
+        assert.is_truthy(plain.reason:find("npm is not on the read-only shell allowlist", 1, true), plain.reason)
+      end)
+
+      it("lets test_commands win over test_commands_elsewhere if a command is somehow in both", function()
+        local both = { live = true, role = "navigator", test_commands = { "x y" }, test_commands_elsewhere = { "x y" } }
+        assert.are.equal("allow", decide("Bash", { command = "x y" }, both).permission)
+      end)
+    end)
+
     -- write_allow entries resolve against ctx.project_root (t-1): without a
     -- project root no entry can be matched, so these pass one.
     local WA_CTX = { project_root = "/repo", cwd = "/repo" }
@@ -760,6 +803,23 @@ describe("codriver.hook.decision", function()
 
       assert.are.equal("deny", decision.decide_unlinked(p, { allows_gh, plain }, CTX).permission)
       assert.are.equal("deny", decision.decide_unlinked(p, { plain, allows_gh }, CTX).permission)
+    end)
+
+    it("honours the matched session's test_commands and test_commands_elsewhere (c-10)", function()
+      local matched = {
+        live = true,
+        role = "navigator",
+        test_commands = { "make check" },
+        test_commands_elsewhere = { "cargo test" },
+      }
+
+      local allowed = decision.decide_unlinked(payload("Bash", { command = "make check" }), { matched }, CTX)
+      assert.are.equal("allow", allowed.permission)
+
+      local refused = decision.decide_unlinked(payload("Bash", { command = "cargo test" }), { matched }, CTX)
+      assert.are.equal("deny", refused.permission)
+      assert.is_truthy(refused.reason:find("scoped to other projects", 1, true), refused.reason)
+      assert.is_truthy(refused.reason:find(decision.UNLINKED_NOTE, 1, true))
     end)
 
     it("denies a matched record with an unknown role as indeterminate, with the unlinked note (c-8, c-2)", function()

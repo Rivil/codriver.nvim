@@ -189,19 +189,44 @@ function M.effective_allowlist(bash_allow)
   }
 end
 
+---Whether `command`, trimmed, is exactly one of `commands`, each trimmed.
+---Whole-string equality only, never a prefix: a test command is a
+---deliberate write-capable hole and must not widen to anything sharing its
+---leading tokens. Non-string entries and a non-table list never match.
+---@param command any
+---@param commands any
+---@return boolean
+function M.matches_any(command, commands)
+  if type(command) ~= "string" or type(commands) ~= "table" then
+    return false
+  end
+  local wanted = trimHelper(command)
+  if wanted == "" then
+    return false
+  end
+  for _, candidate in ipairs(commands) do
+    if type(candidate) == "string" and trimHelper(candidate) == wanted then
+      return true
+    end
+  end
+  return false
+end
+
 ---Full verdict for a navigator Bash command, naming the rule that refused it.
+---`test_command` (opts.test_command) and every entry of `test_commands` (the
+---session's test commands runnable in this project) are allowed on an exact
+---trimmed match.
 ---@param command any
 ---@param test_command string?
 ---@param bash_allow table?
+---@param test_commands string[]?
 ---@return { allow: boolean, rule: string? }
-function M.evaluate(command, test_command, bash_allow)
+function M.evaluate(command, test_command, bash_allow, test_commands)
   if type(command) ~= "string" or trimHelper(command) == "" then
     return { allow = false, rule = "an empty command" }
   end
-  if type(test_command) == "string" then
-    if trimHelper(command) == trimHelper(test_command) then
-      return { allow = true }
-    end
+  if M.matches_any(command, { test_command }) or M.matches_any(command, test_commands) then
+    return { allow = true }
   end
   -- A newline ends a command as surely as `;` does, and the segment splitter
   -- below does not split on it — so it is refused outright.
@@ -267,13 +292,16 @@ end
 
 ---One runnable example per allowance: each allowed head on its own, one
 ---`git <sub>` per allowed git subcommand (bare `git` is refused), then the
----exact test command. Every example is passed through evaluate(), so a
----bash_allow entry the matcher would split or refuse ("a;b") is dropped.
----Enumeration only: this never widens what evaluate() allows.
+---exact test command, then each of `test_commands` not already listed. Every
+---allowlist example is passed through evaluate(), so a bash_allow entry the
+---matcher would split or refuse ("a;b") is dropped. Test commands scoped to
+---other projects are never passed in, so never listed. Enumeration only: this
+---never widens what evaluate() allows.
 ---@param test_command string?
 ---@param bash_allow table?
+---@param test_commands string[]?
 ---@return string[]
-function M.runnable_examples(test_command, bash_allow)
+function M.runnable_examples(test_command, bash_allow, test_commands)
   local allowlist = M.effective_allowlist(bash_allow)
   local candidates = {}
   for _, head in ipairs(sorted_keys(allowlist.heads)) do
@@ -294,15 +322,30 @@ function M.runnable_examples(test_command, bash_allow)
       table.insert(out, candidate)
     end
   end
-  if type(test_command) == "string" and trimHelper(test_command) ~= "" and not seen[test_command] then
-    table.insert(out, test_command)
+  -- opts.test_command is usually also among test_commands (merged in as a
+  -- plain entry), so each is listed once, keyed on its trimmed form.
+  local function add_test(command)
+    if type(command) ~= "string" then
+      return
+    end
+    local key = trimHelper(command)
+    if key ~= "" and not seen[key] then
+      seen[key] = true
+      table.insert(out, command)
+    end
+  end
+  add_test(test_command)
+  if type(test_commands) == "table" then
+    for _, command in ipairs(test_commands) do
+      add_test(command)
+    end
   end
   return out
 end
 
 ---Boolean form of evaluate(), kept for existing callers.
-function M.allows(command, test_command, bash_allow)
-  return M.evaluate(command, test_command, bash_allow).allow
+function M.allows(command, test_command, bash_allow, test_commands)
+  return M.evaluate(command, test_command, bash_allow, test_commands).allow
 end
 
 return M

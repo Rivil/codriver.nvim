@@ -19,6 +19,12 @@ local function navigator_deny(rule)
   }
 end
 
+-- A test command test_commands.lua pins only to other projects: refused here
+-- like any unlisted command, but named as scoped so the navigator (and the
+-- user reading the refusal) knows the allowance exists, just not in this project.
+local SCOPED_ELSEWHERE_RULE = "this test command is scoped to other projects in test_commands.lua "
+  .. "and is not runnable in this one"
+
 local INDETERMINATE_REASON = "codriver: role could not be determined for this live session — "
   .. "denying by default. This is a harness-level refusal, not retryable."
 
@@ -291,7 +297,10 @@ end
 ---root, the payload's cwd and transcript_path, and an injected realpath.
 ---Without it no navigator write is allowed.
 ---@param payload { tool: string, tool_input: table? }
----@param session { live: boolean, role: string?, test_command: string?, bash_allow: table?, write_allow: table? }?
+---`session.test_commands` are allowed alongside `session.test_command`; a
+---refused command that is one of `session.test_commands_elsewhere` is named
+---as scoped to other projects rather than as off the allowlist.
+---@param session { live: boolean, role: string?, test_command: string?, test_commands: string[]?, test_commands_elsewhere: string[]?, bash_allow: table?, write_allow: table? }?
 ---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, realpath: function? }?
 ---@return { permission: "allow"|"deny", reason: string? }
 function M.decide(payload, session, ctx)
@@ -313,9 +322,12 @@ function M.decide(payload, session, ctx)
 
   if tool == "Bash" then
     local tool_input = payload.tool_input or {}
-    local verdict = bash.evaluate(tool_input.command, session.test_command, session.bash_allow)
+    local verdict = bash.evaluate(tool_input.command, session.test_command, session.bash_allow, session.test_commands)
     if verdict.allow then
       return { permission = "allow" }
+    end
+    if bash.matches_any(tool_input.command, session.test_commands_elsewhere) then
+      return navigator_deny("Bash: " .. SCOPED_ELSEWHERE_RULE)
     end
     return navigator_deny("Bash: " .. (verdict.rule or "not on the read-only shell allowlist"))
   end
