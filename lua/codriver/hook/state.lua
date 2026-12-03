@@ -5,7 +5,35 @@ M.SCHEMA = SCHEMA
 
 -- The fields a caller hands publish(). `schema`, `pid` and `project_dir` are
 -- this module's to write, never the caller's.
-local FIELDS = { "role", "test_command", "bash_allow", "write_allow", "review_on_save", "address" }
+--
+-- test_command is opts.test_command, unchanged. test_commands lists every test
+-- command runnable in the serving project, test_commands_elsewhere the scoped
+-- ones pinned only to other projects (so a refusal can say so), and
+-- test_commands_file the resolved path they were loaded from.
+local FIELDS = {
+  "role",
+  "test_command",
+  "test_commands",
+  "test_commands_elsewhere",
+  "test_commands_file",
+  "bash_allow",
+  "write_allow",
+  "review_on_save",
+  "address",
+}
+
+-- The fields read() turns from JSON null (vim.NIL, which is truthy) into nil.
+local NULLABLE = {
+  "test_command",
+  "test_commands",
+  "test_commands_elsewhere",
+  "test_commands_file",
+  "bash_allow",
+  "write_allow",
+  "review_on_save",
+  "address",
+  "project_dir",
+}
 
 -- The project directory the running :CodriverStart session armed, or nil while
 -- no session is serving. Module state rather than a publish() argument so every
@@ -53,6 +81,9 @@ local function write(record)
       pid = vim.uv.os_getpid(),
       role = record.role,
       test_command = record.test_command,
+      test_commands = record.test_commands,
+      test_commands_elsewhere = record.test_commands_elsewhere,
+      test_commands_file = record.test_commands_file,
       bash_allow = record.bash_allow,
       write_allow = record.write_allow,
       review_on_save = record.review_on_save,
@@ -84,6 +115,13 @@ function M.set_serving(dir)
   end
 end
 
+---The project directory set_serving() last armed, or nil while no session is
+---serving.
+---@return string|nil
+function M.serving()
+  return serving
+end
+
 function M.read(path)
   if vim.fn.filereadable(path) ~= 1 then
     return nil, "missing"
@@ -94,7 +132,7 @@ function M.read(path)
     return nil, "corrupt"
   end
 
-  for _, field in ipairs({ "test_command", "bash_allow", "write_allow", "review_on_save", "address", "project_dir" }) do
+  for _, field in ipairs(NULLABLE) do
     if decoded[field] == vim.NIL then
       decoded[field] = nil
     end
@@ -178,6 +216,9 @@ function M.probe(env, deps)
     live = true,
     role = record.role,
     test_command = record.test_command,
+    test_commands = record.test_commands,
+    test_commands_elsewhere = record.test_commands_elsewhere,
+    test_commands_file = record.test_commands_file,
     bash_allow = record.bash_allow,
     write_allow = record.write_allow,
     review_on_save = record.review_on_save,

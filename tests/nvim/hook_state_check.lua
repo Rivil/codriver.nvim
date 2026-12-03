@@ -247,6 +247,68 @@ harness.expect_eq(
   "the published record must carry write_allow[2] unchanged"
 )
 
+-- 7d. The scoped test command fields (c-10) round-trip through real JSON beside
+-- test_command, and probe() surfaces all three: the hook subprocess has no other
+-- route to them.
+state.publish({
+  role = "navigator",
+  test_command = "mise run test",
+  test_commands = { "mise run test", "make check" },
+  test_commands_elsewhere = { "cargo test" },
+  test_commands_file = "/home/u/.config/codriver/test_commands.lua",
+})
+local scoped = state.read(path)
+harness.expect_eq(scoped.test_command, "mise run test", "test_command must still round-trip beside test_commands")
+harness.expect_eq(
+  scoped.test_commands and scoped.test_commands[2],
+  "make check",
+  "the published record must carry test_commands unchanged"
+)
+harness.expect_eq(
+  scoped.test_commands_elsewhere and scoped.test_commands_elsewhere[1],
+  "cargo test",
+  "the published record must carry test_commands_elsewhere unchanged"
+)
+harness.expect_eq(
+  scoped.test_commands_file,
+  "/home/u/.config/codriver/test_commands.lua",
+  "the published record must carry test_commands_file unchanged"
+)
+local scoped_live = state.probe({ CODRIVER_STATE_FILE = path })
+harness.expect_eq(
+  scoped_live.test_commands and scoped_live.test_commands[1],
+  "mise run test",
+  "probe() must surface test_commands"
+)
+harness.expect_eq(
+  scoped_live.test_commands_elsewhere and scoped_live.test_commands_elsewhere[1],
+  "cargo test",
+  "probe() must surface test_commands_elsewhere"
+)
+harness.expect_eq(
+  scoped_live.test_commands_file,
+  "/home/u/.config/codriver/test_commands.lua",
+  "probe() must surface test_commands_file"
+)
+
+-- 7e. A record carrying them as explicit JSON null reads back nil, never
+-- vim.NIL — which is truthy and would pass for a list of commands.
+harness.write(
+  path,
+  vim.json.encode({
+    schema = SCHEMA,
+    pid = vim.uv.os_getpid(),
+    role = "navigator",
+    test_commands = vim.NIL,
+    test_commands_elsewhere = vim.NIL,
+    test_commands_file = vim.NIL,
+  })
+)
+local nulled = state.read(path)
+harness.expect_eq(nulled.test_commands, nil, "a null test_commands must read back nil, not vim.NIL")
+harness.expect_eq(nulled.test_commands_elsewhere, nil, "a null test_commands_elsewhere must read back nil, not vim.NIL")
+harness.expect_eq(nulled.test_commands_file, nil, "a null test_commands_file must read back nil, not vim.NIL")
+
 -- 4. read() keeps its failure modes apart. The caller allows on missing and
 -- denies on corrupt, so one value for both makes c-7 and no_session_behaviour
 -- indistinguishable.
@@ -478,6 +540,7 @@ harness.expect_eq(served.project_dir, PROJECT, "set_serving() must republish wit
 harness.expect_eq(served.address, "/tmp/codriver-check.sock", "set_serving() must keep the address")
 harness.expect_eq(served.test_command, "mise run test", "set_serving() must keep test_command")
 harness.expect_eq(served.role, "navigator", "set_serving() must keep the role")
+harness.expect_eq(state.serving(), PROJECT, "serving() must return the dir set_serving() armed")
 
 state.publish({ role = "driver" })
 harness.expect_eq(
@@ -504,6 +567,7 @@ harness.expect_eq(accepted.live, true, "a live pid whose address accepts must pr
 harness.expect_eq(accepted.project_dir, PROJECT, "probe() must surface project_dir")
 
 state.clear()
+harness.expect_eq(state.serving(), nil, "serving() must return nil once clear() has run")
 state.publish({ role = "navigator" })
 harness.expect_eq(state.read(state.path()).project_dir, nil, "clear() must reset serving for the next publish()")
 state.clear()

@@ -116,6 +116,33 @@ describe("codriver.hook.unlinked", function()
       assert.are.equal("/code/app", s.project_dir)
     end)
 
+    it("carries the record's scoped test commands onto the session, as a linked probe() does (c-10)", function()
+      local sessions = unlinked.match({
+        entry(11, {
+          test_command = "mise run test",
+          test_commands = { "mise run test", "make check" },
+          test_commands_elsewhere = { "cargo test" },
+          test_commands_file = "/home/u/.config/codriver/test_commands.lua",
+        }),
+      }, "/code/app/sub", deps())
+
+      assert.are.equal(1, #sessions)
+      local s = sessions[1]
+      assert.are.equal("mise run test", s.test_command)
+      assert.are.same({ "mise run test", "make check" }, s.test_commands)
+      assert.are.same({ "cargo test" }, s.test_commands_elsewhere)
+      assert.are.equal("/home/u/.config/codriver/test_commands.lua", s.test_commands_file)
+    end)
+
+    it("leaves the scoped test command fields nil on a session whose record carries none", function()
+      local sessions = unlinked.match({ entry(12) }, "/code/app", deps())
+
+      assert.are.equal(1, #sessions)
+      assert.is_nil(sessions[1].test_commands)
+      assert.is_nil(sessions[1].test_commands_elsewhere)
+      assert.is_nil(sessions[1].test_commands_file)
+    end)
+
     it("leaves a record whose project_dir realpath is dangling unmatched", function()
       local dangling = function(path)
         if path == "/code/app" then
