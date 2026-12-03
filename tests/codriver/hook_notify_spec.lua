@@ -212,6 +212,7 @@ describe("codriver.hook.notify", function()
       local msg = notifications()[1].msg
       assert.is_truthy(msg:find("not linked", 1, true))
       assert.is_truthy(msg:find(":CodriverStart", 1, true))
+      assert.is_truthy(msg:find(":CodriverAttachCmd", 1, true))
       assert.is_truthy(msg:find("A", 1, true), "the message must name the session")
     end)
 

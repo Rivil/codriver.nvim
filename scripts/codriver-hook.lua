@@ -53,10 +53,10 @@ local INDETERMINATE_REASON = "codriver: role could not be determined for this li
 
 -- Mirrors codriver.hook.decision.UNLINKED_NOTE verbatim, for the one refusal
 -- this script composes itself: a decision core that raises after an unlinked
--- match. Kept on one line so a check can find decision.UNLINKED_NOTE in this
--- file's source text.
+-- match. Kept on one escape-free line so a check can lift the literal from this
+-- file's source text and compare it to decision.UNLINKED_NOTE byte-for-byte.
 -- stylua: ignore
-local UNLINKED_NOTE = "codriver: this Claude is not linked to the live codriver session for this project, so it is held to that session's role. To link it, start Claude from :CodriverStart in that Neovim."
+local UNLINKED_NOTE = "codriver: this Claude is not linked to the live codriver session for this project, so it is held to that session's role. To link it, start Claude from :CodriverStart in that Neovim, or run the command :CodriverAttachCmd copies there in any terminal."
 
 ---@param tool_input table|nil
 ---@return string|nil

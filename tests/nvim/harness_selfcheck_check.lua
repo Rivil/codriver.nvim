@@ -244,4 +244,184 @@ harness.expect_eq(
   "harness.real_xdg_state_home must be the value the process started with, captured before setup() redirects it"
 )
 
-harness.ok("runner discovery, process isolation, fail-fast, fatal assertions and hermetic hook env all hold")
+-- 6. tmux is sandboxed, torn down, and required rather than skipped ----------
+--
+-- Each tmux case runs in a child: teardown is only observable once a process
+-- has exited, and require_tmux() ends the process on failure. Children are
+-- given CLAUDE_CONFIG_DIR = "" and TMUX_TMPDIR = "" so each sandboxes itself
+-- and owns its own tmux server, rather than sharing this process's.
+
+harness.require_tmux()
+
+---@param name string
+---@param body string
+---@param env table|nil
+---@return vim.SystemCompleted
+local function run_tmux_child(name, body, env)
+  local path = ("%s/%s.lua"):format(tmp, name)
+  harness.write(path, ("local harness = dofile(%q).setup()\n%s\n"):format(harness_path, body))
+  return harness.run(
+    { vim.v.progpath, "--clean", "--headless", "-l", path },
+    { env = vim.tbl_extend("force", { CLAUDE_CONFIG_DIR = "", TMUX_TMPDIR = "" }, env or {}) }
+  )
+end
+
+---Whether a tmux server answers on `socket`. list-sessions, not a bare
+---has-session: with no client attached, has-session has no current session to
+---test and fails even against a live server.
+local function server_alive(socket)
+  return harness.run({ "tmux", "-S", socket, "list-sessions" }).code == 0
+end
+
+-- What a tmux child reports about the server it started: its socket, the
+-- sandbox root, and the server's pid. Liveness is judged by the pid, never the
+-- socket: Neovim deletes its temp dir — socket file and all — on exit, so a
+-- server that outlived its check is unreachable by socket yet still running.
+local REPORT_SERVER = [[
+harness.expect_eq(harness.tmux({ "new-session", "-d", "-s", "selfcheck" }).code, 0, "new-session in the sandbox")
+local shown = harness.tmux({ "display", "-p", "-t", "=selfcheck:", "#{socket_path}\t#{pid}" }).stdout or ""
+local socket, pid = vim.trim(shown):match("^(.*)\t(%%d+)$")
+local f = assert(io.open(%q, "w"))
+f:write(vim.json.encode({ socket = socket, pid = tonumber(pid), root = vim.fn.resolve(harness.sandbox_root) }))
+f:close()
+]]
+
+---The child's report, or a failure naming why the child never wrote one.
+---@param path string
+---@param run vim.SystemCompleted the child's completed run
+---@return { socket: string, pid: integer, root: string }
+local function read_report(path, run)
+  if vim.fn.filereadable(path) ~= 1 then
+    harness.fail("the tmux child never reported its server (exit %d):\n%s", run.code, tostring(run.stderr))
+  end
+  return vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+end
+
+---Whether the server with `pid` is still running, after giving it a moment to
+---finish exiting. A survivor is killed here, before anything is asserted, so
+---a failing selfcheck leaves no server behind either.
+---@param pid integer
+---@return boolean survived
+local function survived(pid)
+  local gone = vim.wait(3000, function()
+    return vim.uv.kill(pid, 0) ~= 0
+  end, 50)
+  if not gone then
+    vim.uv.kill(pid, "sigterm")
+  end
+  return not gone
+end
+
+-- 6a. TMUX / TMUX_PANE never reach a check, and the server lives in the sandbox.
+local clean_out = tmp .. "/tmux_clean.json"
+local sandboxed = run_tmux_child(
+  "tmux_sandboxed",
+  ([[
+harness.require_tmux()
+harness.expect_eq(vim.env.TMUX, nil, "TMUX after setup()")
+harness.expect_eq(vim.env.TMUX_PANE, nil, "TMUX_PANE after setup()")
+]] .. REPORT_SERVER .. [[
+-- Deliberately no kill-server: teardown has to do it.
+harness.ok("server started")
+]]):format(clean_out),
+  -- What a check started from inside a developer's tmux pane inherits.
+  { TMUX = "/tmp/tmux-0/default,1,0", TMUX_PANE = "%0" }
+)
+local clean = read_report(clean_out, sandboxed)
+local clean_survived = survived(clean.pid)
+harness.expect_eq(sandboxed.code, 0, "the tmux sandbox child failed:\n" .. tostring(sandboxed.stderr))
+harness.expect(
+  vim.startswith(clean.socket, clean.root .. "/"),
+  "the sandboxed tmux server's socket %s is outside the sandbox %s — without TMUX_TMPDIR it lands in /tmp/tmux-UID",
+  clean.socket,
+  clean.root
+)
+
+-- 6b. Teardown kills a server the check never killed — on a clean exit (above)
+-- and on a failed assertion alike.
+harness.expect(not clean_survived, "the tmux server (pid %d) survived its check's clean exit", clean.pid)
+
+local failed_out = tmp .. "/tmux_failed.json"
+local failed = run_tmux_child(
+  "tmux_failed",
+  (REPORT_SERVER .. [[
+harness.expect(false, "deliberate failure with a tmux server running")
+]]):format(failed_out)
+)
+local failed_report = read_report(failed_out, failed)
+local failed_survived = survived(failed_report.pid)
+harness.expect(failed.code ~= 0, "the deliberately failing tmux child exited 0")
+harness.expect(not failed_survived, "the tmux server (pid %d) survived a failed check", failed_report.pid)
+
+-- 6c. A fake Claude records cwd and env byte-for-byte.
+local hostile = "a 'b' \"c\" $d \\ ü"
+local multiline = "line one\nü " .. "$HOME"
+local fake_cwd = tmp .. '/it\'s a "cwd"'
+vim.fn.mkdir(fake_cwd, "p")
+local fake = harness.fake_claude(tmp .. "/fake claude", "printf probed", { linger = false })
+local ran = harness.run({ fake, "--resume", "x y" }, {
+  cwd = fake_cwd,
+  env = { CODRIVER_PROBE = hostile, CODRIVER_MULTILINE = multiline },
+})
+harness.expect_eq(ran.code, 0, "the fake claude failed: " .. tostring(ran.stderr))
+local record, record_err = harness.read_fake_claude(fake, 5000)
+harness.expect(record ~= nil, "no fake claude record: %s", tostring(record_err))
+harness.expect_eq(record.env.CODRIVER_PROBE, hostile, "CODRIVER_PROBE as the fake recorded it")
+harness.expect_eq(record.env.CODRIVER_MULTILINE, multiline, "CODRIVER_MULTILINE as the fake recorded it")
+harness.expect_eq(record.pwd, vim.uv.fs_realpath(fake_cwd), "the fake's pwd -P")
+harness.expect_eq(table.concat(record.argv, "|"), "--resume|x y", "the fake's argv")
+harness.expect_eq(record.probe, "probed", "the fake's probe output")
+
+-- A record missing one of its files is refused, never read as empty.
+vim.fn.delete(fake .. ".env")
+local partial, partial_err = harness.read_fake_claude(fake, 1000)
+harness.expect(partial == nil, "read_fake_claude returned a record with its .env missing")
+harness.expect_contains(partial_err, ".env is missing", "read_fake_claude's error for a missing .env")
+
+-- 6d. require_tmux() fails — never skips — without tmux, or with one too old.
+local no_tmux_dir = tmp .. "/no-tmux"
+vim.fn.mkdir(no_tmux_dir, "p")
+local old_shim_dir = tmp .. "/old-tmux"
+harness.tmux_shim(old_shim_dir, { version = "tmux 2.9a" })
+
+local REQUIRE = 'harness.require_tmux()\nharness.ok("tmux accepted")'
+for label, path in pairs({ ["PATH without tmux"] = no_tmux_dir, ['a shim reporting "tmux 2.9a"'] = old_shim_dir }) do
+  local res = run_tmux_child("require_tmux_" .. label:gsub("%W", "_"), REQUIRE, { PATH = path })
+  harness.expect(res.code ~= 0, "require_tmux() returned success with %s — a silent skip", label)
+  harness.expect_contains(res.stderr, "tmux >= 3.0 required", "require_tmux() with " .. label)
+end
+local accepted = run_tmux_child("require_tmux_real", REQUIRE)
+harness.expect_eq(accepted.code, 0, "require_tmux() refused the real tmux:\n" .. tostring(accepted.stderr))
+
+-- 6e. The shim logs argv and passes through to the sandboxed server.
+local shim_dir = tmp .. "/shim"
+harness.tmux_shim(shim_dir, { fail = { cmd = "new-window", stderr = "boom" } })
+local through = harness.run({ shim_dir .. "/tmux", "new-session", "-d", "-s", "shimmed" })
+harness.expect_eq(through.code, 0, "the shim's pass-through new-session: " .. tostring(through.stderr))
+local shim_refused = harness.run({ shim_dir .. "/tmux", "new-window", "-t", "=shimmed:" })
+harness.expect_eq(shim_refused.code, 1, "the shim's configured new-window failure")
+harness.expect_contains(shim_refused.stderr, "boom", "the shim's configured stderr")
+local calls = harness.read_tmux_shim_log(shim_dir)
+harness.expect_eq(#calls, 2, "argv lines in the shim log")
+harness.expect_eq(table.concat(calls[2], " "), "new-window -t =shimmed:", "the logged argv")
+harness.expect(server_alive(harness.tmux_socket()), "the shim did not reach the sandboxed server")
+
+-- 6f. mise provisions tmux >= 3.0 for this repo.
+local mise_ls = harness.run({ "mise", "ls", "--current", "tmux" }, {
+  cwd = repo,
+  env = {
+    HOME = harness.real_home,
+    XDG_STATE_HOME = harness.real_xdg_state_home or (harness.real_home .. "/.local/state"),
+  },
+})
+local pinned = (mise_ls.stdout or ""):match("tmux%s+(%d+)%.%d+")
+harness.expect(
+  pinned and tonumber(pinned) >= 3,
+  "`mise ls --current tmux` does not report a tmux >= 3.0 pin:\n%s%s",
+  mise_ls.stdout,
+  mise_ls.stderr
+)
+
+harness.ok(
+  "runner discovery, process isolation, fail-fast, fatal assertions, hermetic hook env and the tmux sandbox all hold"
+)

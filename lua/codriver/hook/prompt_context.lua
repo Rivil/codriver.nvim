@@ -49,14 +49,14 @@ local function span(s)
   return "`" .. s .. "`"
 end
 
----How a writable root is shown: memory as the directory Claude itself knows
----(beside its transcript, unresolved), directories with a trailing slash.
+---How a writable root is shown: memory as the directory Claude itself names
+---(the one the decision core allows, unresolved — c-8), directories with a
+---trailing slash.
 ---@param root codriver.WritableRoot
----@param ctx table
 ---@return string
-local function shown_path(root, ctx)
-  if root.kind == "memory" then
-    return decision.memory_dir(ctx.transcript_path) .. "/"
+local function shown_path(root)
+  if root.kind == "memory" and type(root.shown) == "string" then
+    return root.shown .. "/"
   end
   if root.descendants_only then
     return root.path .. "/"
@@ -101,7 +101,7 @@ local function write_lines(sessions, ctx, allows)
 
   local writable, refused = {}, {}
   for _, root in ipairs(roots) do
-    local shown = shown_path(root, ctx)
+    local shown = shown_path(root)
     -- Unlinked: a root from one navigator is kept only when every matched
     -- session allows a write under it, so the list is their intersection.
     if allows({ tool = "Write", tool_input = { file_path = as_dir(shown) .. PROBE } }) then

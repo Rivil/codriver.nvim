@@ -162,6 +162,8 @@ end
 -- ---------------------------------------------------------------------------
 
 local EDIT = { tool_name = "Edit", tool_input = { file_path = SUB .. "/x.lua" }, session_id = "s1" }
+local WRITE = { tool_name = "Write", tool_input = { file_path = SUB .. "/x.lua" }, session_id = "s1" }
+local DROSS_EXECUTE = { tool_name = "Bash", tool_input = { command = "dross execute begin p" }, session_id = "s1" }
 local RM = { tool_name = "Bash", tool_input = { command = "rm x" }, session_id = "s1" }
 local GIT_STATUS = { tool_name = "Bash", tool_input = { command = "git status" }, session_id = "s1" }
 local READ = { tool_name = "Read", tool_input = { file_path = SUB .. "/x.lua" }, session_id = "s1" }
@@ -200,6 +202,10 @@ local function expect_unlinked_deny(name, payload, opts)
   local reason = run(name, payload, opts)
   harness.expect(reason ~= nil, "%s: expected a deny, got an allow", name)
   harness.expect_contains(reason, NOTE, name .. ": an unlinked deny must carry UNLINKED_NOTE")
+  -- c-5: every refusal offers both ways to link, checked on the text Claude
+  -- actually receives rather than on the note constant alone.
+  harness.expect_contains(reason, ":CodriverStart", name .. ": an unlinked deny must name :CodriverStart")
+  harness.expect_contains(reason, ":CodriverAttachCmd", name .. ": an unlinked deny must name :CodriverAttachCmd")
   return reason
 end
 
@@ -235,7 +241,9 @@ local REUSED = spawn_sleep()
 clear_records()
 record(A.pid, { address = SOCK_A })
 expect_unlinked_deny("navigator: Edit", EDIT, { env = IN_SUB })
+expect_unlinked_deny("navigator: Write", WRITE, { env = IN_SUB })
 expect_unlinked_deny("navigator: Bash rm", RM, { env = IN_SUB })
+expect_unlinked_deny("navigator: dross execute", DROSS_EXECUTE, { env = IN_SUB })
 expect_allow("navigator: Bash git status", GIT_STATUS, { env = IN_SUB })
 expect_allow("navigator: Read", READ, { env = IN_SUB })
 
@@ -436,11 +444,15 @@ E:kill(9)
 -- The hook's own fallback text mirrors UNLINKED_NOTE verbatim
 -- ---------------------------------------------------------------------------
 
+-- Compared for equality, not containment: a reworded UNLINKED_NOTE that still
+-- appeared somewhere in the hook (or a mirror that grew a suffix) must fail.
 local source = table.concat(vim.fn.readfile(HOOK), "\n")
-harness.expect_contains(
-  source,
+local mirrored = source:match('\nlocal UNLINKED_NOTE = "([^"\n\\]*)"\n')
+harness.expect(mirrored ~= nil, "scripts/codriver-hook.lua has no one-line, escape-free local UNLINKED_NOTE literal")
+harness.expect_eq(
+  mirrored,
   NOTE,
-  "scripts/codriver-hook.lua's mirrored fallback must contain UNLINKED_NOTE verbatim"
+  "scripts/codriver-hook.lua's mirrored fallback must equal UNLINKED_NOTE byte-for-byte"
 )
 
 clear_records()

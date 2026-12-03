@@ -141,9 +141,51 @@ local test_command_result = run("Bash", { command = TEST_COMMAND })
 harness.expect_eq(test_command_result.code, 0, "the test_command decision must exit 0")
 harness.expect_eq(test_command_result.stdout, "", "the configured test_command must be allowed while navigator")
 
+-- 6. Scoped bash_allow entries (c-9): through the real hook, a head or git
+-- subcommand pinned to project P is allowed only while P is served, and a
+-- plain-string entry is allowed everywhere. None of the three is on the
+-- default allowlist, so each verdict is the scoping's doing.
+local P = harness.sandbox_root .. "/proj-p"
+local Q = harness.sandbox_root .. "/proj-q"
+vim.fn.mkdir(P, "p")
+vim.fn.mkdir(Q, "p")
+
+local SCOPED = {
+  heads = { "jq", { head = "make", projects = { P } } },
+  git_subcommands = { { subcommand = "stash", projects = { P } } },
+}
+
+---The hook's verdict on `command` with this Neovim serving `dir` under SCOPED.
+---@param dir string
+---@param command string
+---@return boolean allowed, string stdout
+local function allowed_serving(dir, command)
+  vim.fn.delete(state.path())
+  state.set_serving(dir)
+  state.publish({ role = "navigator", test_command = TEST_COMMAND, bash_allow = SCOPED })
+  local result = harness.run_hook({
+    hook_event_name = "PreToolUse",
+    tool_name = "Bash",
+    tool_input = { command = command },
+  }, { CODRIVER_STATE_FILE = state.path() })
+  harness.expect_eq(result.code, 0, ("the hook's exit for %q serving %s"):format(command, dir))
+  return result.stdout == "", result.stdout
+end
+
+for _, command in ipairs({ "make test", "git stash list" }) do
+  local in_p, p_out = allowed_serving(P, command)
+  harness.expect(in_p, "%q must be allowed while serving P, where it is scoped; got: %s", command, p_out)
+  local in_q, q_out = allowed_serving(Q, command)
+  harness.expect(not in_q, "%q must be refused while serving Q, outside its scope; got: %s", command, q_out)
+end
+local plain_q, plain_out = allowed_serving(Q, "jq . file.json")
+harness.expect(plain_q, "a plain-string bash_allow head must be allowed in any project; got: %s", plain_out)
+state.set_serving(nil)
+
 harness.ok(
   "a shell write denies on the same grounds as Edit and leaves its target byte-identical, chaining a write behind "
     .. "a read-only head still denies and the write never happens, read-only Bash commands are not just decided "
-    .. "allowed but actually run and produce real output, read-only tools stay allowed, and the configured "
-    .. "test_command is allowed as a decision without ever being run"
+    .. "allowed but actually run and produce real output, read-only tools stay allowed, the configured "
+    .. "test_command is allowed as a decision without ever being run, and scoped bash_allow entries apply only in "
+    .. "their projects while plain ones apply everywhere"
 )

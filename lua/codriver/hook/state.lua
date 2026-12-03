@@ -53,6 +53,22 @@ local last = nil
 -- own test_commands fields through untouched.
 local scoped = nil
 
+---What codriver.test_commands.resolve needs to place a scoped entry.
+local function resolve_deps()
+  return {
+    -- Fails closed: with no fs_realpath to ask (busted's vim stub) nothing
+    -- resolves, so every scoped entry is elsewhere and plain ones still apply.
+    realpath = function(p)
+      local uv = vim.uv
+      if not (uv and uv.fs_realpath) then
+        return nil
+      end
+      return uv.fs_realpath(p)
+    end,
+    home = os.getenv("HOME"),
+  }
+end
+
 ---The record's test-command fields, resolved against the project dir being
 ---served at the moment of writing (nil before :CodriverStart, so every scoped
 ---entry is elsewhere). Resolved here rather than frozen into `last`: the
@@ -65,19 +81,46 @@ local function test_command_fields(record)
   if not scoped then
     return record.test_commands, record.test_commands_elsewhere, record.test_commands_file
   end
-  local resolved = test_commands.resolve(scoped.entries, serving, {
-    -- Fails closed: with no fs_realpath to ask (busted's vim stub) nothing
-    -- resolves, so every scoped entry is elsewhere and plain ones still apply.
-    realpath = function(p)
-      local uv = vim.uv
-      if not (uv and uv.fs_realpath) then
-        return nil
-      end
-      return uv.fs_realpath(p)
-    end,
-    home = os.getenv("HOME"),
-  })
+  local resolved = test_commands.resolve(scoped.entries, serving, resolve_deps())
   return resolved.here, resolved.elsewhere, scoped.file
+end
+
+-- bash_allow lists whose entries may be scoped, and the key each scoped entry
+-- names its value under (locked: bash_allow_scope).
+local SCOPED_BASH_ALLOW = { heads = "head", git_subcommands = "subcommand" }
+
+---bash_allow as the hook reads it: each scoped `{ head|subcommand, projects }`
+---entry resolved against the project being served at the moment of writing,
+---so the published lists are flat strings that apply here. bash.lua, the hook
+---and the prompt context therefore never see a scoped entry, and an entry
+---pinned to another project — or any scoped one before :CodriverStart — is
+---simply absent. Resolved on every write, the role-flip republish included,
+---through the same resolver as the test-commands file.
+---@param bash_allow table|nil
+---@return table|nil
+local function bash_allow_field(bash_allow)
+  if type(bash_allow) ~= "table" then
+    return bash_allow
+  end
+  local out = {}
+  for key, value in pairs(bash_allow) do
+    out[key] = value
+  end
+  for key, name_key in pairs(SCOPED_BASH_ALLOW) do
+    local list = bash_allow[key]
+    if type(list) == "table" then
+      local entries = {}
+      for _, entry in ipairs(list) do
+        if type(entry) == "table" then
+          entries[#entries + 1] = { command = entry[name_key], projects = entry.projects }
+        else
+          entries[#entries + 1] = entry
+        end
+      end
+      out[key] = test_commands.resolve(entries, serving, resolve_deps()).here
+    end
+  end
+  return out
 end
 
 ---The directory every codriver Neovim publishes its record into, and the one
@@ -119,7 +162,7 @@ local function write(record)
       test_commands = here,
       test_commands_elsewhere = elsewhere,
       test_commands_file = file,
-      bash_allow = record.bash_allow,
+      bash_allow = bash_allow_field(record.bash_allow),
       write_allow = record.write_allow,
       review_on_save = record.review_on_save,
       address = record.address,

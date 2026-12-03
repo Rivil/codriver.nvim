@@ -17,7 +17,7 @@ local M = {}
 M.version = {
   major = 0,
   minor = 4,
-  patch = 3,
+  patch = 4,
 }
 
 ---@return string
@@ -27,6 +27,7 @@ end
 
 M.role = require("codriver.role")
 
+local attach = require("codriver.attach")
 local autosave = require("codriver.review.autosave")
 local commands = require("codriver.commands")
 local config = require("codriver.config")
@@ -38,6 +39,7 @@ local state = require("codriver.hook.state")
 local status = require("codriver.status")
 local tasks = require("codriver.tasks")
 local test_commands = require("codriver.test_commands")
+local tmux_provider = require("codriver.tmux_provider")
 local winbar = require("codriver.winbar")
 
 ---Guards the role listener against a second `setup()` call registering a
@@ -140,6 +142,13 @@ local function apply_test_commands()
   state.set_test_commands(M.config.test_commands, M.config.test_commands_file)
 end
 
+---What codriver.session needs told about the terminal: whether Claude opens
+---in codriver's tmux window. Read at call time, so it follows the latest setup().
+---@return CodriverSessionOptions
+local function session_opts()
+  return { tmux = M.config ~= nil and M.config.tmux ~= nil }
+end
+
 ---Open a session, and say where it is.
 ---@param reload boolean re-read the test-commands file first (reload_timing):
 ---every :CodriverStart does, already running or not; auto_start does not,
@@ -149,7 +158,7 @@ local function start_session(reload)
     apply_test_commands()
   end
 
-  local result = session.start()
+  local result = session.start(session_opts())
 
   if result.error then
     notify("codriver: could not start a session — " .. result.error, vim.log.levels.ERROR)
@@ -178,6 +187,20 @@ local function start_session(reload)
   if result.terminal_error then
     line = line .. " (no terminal: " .. result.terminal_error .. ")"
   end
+  -- Claude is in another terminal's tmux window: say which session, and how to
+  -- get a terminal onto it, or the user has a Claude they cannot find.
+  if result.tmux then
+    if result.tmux.attach_hint then
+      line = line
+        .. (" (Claude is in tmux session %s — attach with: %s)"):format(result.tmux.session, result.tmux.attach_hint)
+    else
+      line = line
+        .. (" (Claude is in tmux session %s, but tmux did not report its server: %s)"):format(
+          result.tmux.session,
+          tostring(result.tmux.err)
+        )
+    end
+  end
 
   notify(line)
 end
@@ -188,7 +211,9 @@ end
 
 ---Shut the session down.
 local function stop_command()
-  local result = session.stop()
+  -- A tmux window that could not be killed is not reported here: the provider
+  -- has already said so at ERROR, and the session itself did stop.
+  local result = session.stop(session_opts())
 
   if result.already_stopped then
     -- Not an error: stopping what is already stopped is the state you wanted.
@@ -357,6 +382,17 @@ function M.setup(opts)
 
   local resolved = config.resolve(opts, { state_file = state.path(), nvim_address = address })
 
+  -- tmux replaces the terminal provider (locked: tmux_config); config.resolve
+  -- has already refused a user provider alongside it, so the only provider
+  -- overwritten here is claudecode_defaults' "auto". Configured before the
+  -- vendored setup below, which hands the provider its terminal config. Left
+  -- alone without `tmux`: the user's own terminal settings stand (c-11).
+  if resolved.codriver.tmux then
+    tmux_provider.configure({ session = resolved.codriver.tmux.session })
+    resolved.claudecode.terminal = resolved.claudecode.terminal or {}
+    resolved.claudecode.terminal.provider = tmux_provider
+  end
+
   -- Exposed on the module itself (not only the state file) so health.lua can
   -- read the resolved bash_allow directly — the state file is a channel to the
   -- hook subprocess, not the only place setup()'s output should live.
@@ -435,6 +471,11 @@ function M.setup(opts)
     { nargs = "+", desc = "Claim (default/'claude') or release ('human') a dross task, for the current phase" }
   )
   vim.api.nvim_create_user_command("CodriverTasks", tasks.open, { desc = "List the current dross phase's tasks" })
+  -- Wrapped, not handed attach.run directly: the command's own args table
+  -- would arrive as run()'s `deps`. run() brings the server up itself (c-4).
+  vim.api.nvim_create_user_command("CodriverAttachCmd", function()
+    attach.run()
+  end, { desc = "Copy a shell command that starts a Claude linked to this Neovim" })
 
   -- After every command above is registered, so a keymap never fires into a
   -- command that does not exist yet.
@@ -454,8 +495,17 @@ function M.setup(opts)
     callback = function()
       state.clear()
       winbar.hide()
+      -- Not session.stop(): the vendored shutdown autocmd in this same group
+      -- has already stopped the server by now, so stop() would find nothing to
+      -- do. The window is killed directly, synchronously, before Neovim goes
+      -- (locked: window_lifetime).
+      if M.config and M.config.tmux then
+        -- A tmux window that could not be killed is not reported here: the
+        -- provider has already said so at ERROR.
+        session.kill_tmux_window()
+      end
     end,
-    desc = "Clear codriver's session role record when Neovim exits",
+    desc = "Clear codriver's session role record, and kill its tmux Claude window, when Neovim exits",
   })
 
   -- Last, and only on request. Everything the session might notify about now

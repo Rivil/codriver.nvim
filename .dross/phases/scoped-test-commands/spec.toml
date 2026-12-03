@@ -101,6 +101,7 @@
   criteria = ["c-11"]
 
 [[deferred]]
+  id = "8614271224bc794e"
   text = "Project-scoped bash_allow: limit extra heads/git subcommands to listed projects, as test commands now are."
   why = "Outside the milestone criterion; would need a second file format or moving bash_allow out of opts, widening the one-way test_commands.lua format."
   target = "external-terminal-tmux"

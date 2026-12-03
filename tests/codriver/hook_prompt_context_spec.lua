@@ -358,6 +358,18 @@ describe("codriver.hook.prompt_context", function()
       end
     end)
 
+    it("names :CodriverAttachCmd alongside :CodriverStart, and only when unlinked (c-13)", function()
+      local text = prompt_context.build(unlinked({ A }))
+      assert.is_truthy(text:find(":CodriverStart", 1, true))
+      assert.is_truthy(text:find(":CodriverAttachCmd", 1, true))
+
+      for _, session in ipairs({ A, C }) do
+        local linked_text = prompt_context.build(linked(session))
+        assert.is_nil(linked_text:find(":CodriverAttachCmd", 1, true), session.role)
+        assert.is_nil(linked_text:find(decision.UNLINKED_NOTE, 1, true), session.role)
+      end
+    end)
+
     it("lists no test command when the navigators disagree on it", function()
       local one = navigator({ test_command = "make test" })
       local two = navigator({ test_command = "npm test" })

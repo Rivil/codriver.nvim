@@ -81,6 +81,7 @@ new = ["rel/x.jsonl", "memory/x.md", "../settings.json", "codriver-notes.sh", "x
   criteria = ["c-9"]
 
 [[deferred]]
+  id = "d619f7e2ab8fe1d4"
   text = "Follow Claude's memory directory when it is not beside the transcript: an `autoMemoryDirectory` relocation, or git-root keying when Claude is launched in a subdirectory."
   why = "Needs reading Claude settings at every scope and resolving git roots; memory_dir_source fails closed meanwhile."
   target = "external-terminal-tmux"

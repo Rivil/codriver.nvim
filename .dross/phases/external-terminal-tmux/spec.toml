@@ -1,0 +1,128 @@
+[phase]
+  id = "external-terminal-tmux"
+  title = "external-terminal-tmux"
+  milestone = "v0.4"
+
+[[criteria]]
+  id = "c-1"
+  text = "With tmux configured, :CodriverStart opens Claude in a new window of the configured tmux session — creating that session detached if it doesn't exist — with its cwd set to the session's project directory."
+
+[[criteria]]
+  id = "c-2"
+  text = "A tmux-launched Claude carries the session env (CLAUDE_CODE_SSE_PORT, ENABLE_IDE_INTEGRATION, CODRIVER_STATE_FILE, CODRIVER_NVIM_ADDRESS) even when the tmux server predates Neovim, connects back to that Neovim, and its hook calls are decided as a linked Claude — never with the unlinked note."
+
+[[criteria]]
+  id = "c-3"
+  text = "While the session's tmux Claude window exists, :CodriverStart, :CodriverSend, :CodriverAdd and :CodriverFocus never open a second Claude — including while that Claude is still starting and not yet connected."
+
+[[criteria]]
+  id = "c-4"
+  text = ":CodriverAttachCmd brings the server up if needed (like the other terminal commands) and yields one shell command — cd to the project dir plus the session env plus `claude` — that, pasted into any terminal on this host, starts a Claude linked to this Neovim."
+
+[[criteria]]
+  id = "c-5"
+  text = "Every refusal of an unlinked Claude names :CodriverAttachCmd alongside :CodriverStart as a way to link it."
+  deferred = ["cbe8477074c9bfda"]
+
+[[criteria]]
+  id = "c-6"
+  text = "When tmux is configured but not on PATH, too old, or the launch fails, :CodriverStart reports why in its result line and names :CodriverAttachCmd; the server stays up and no in-editor Claude pane is opened in its place."
+
+[[criteria]]
+  id = "c-7"
+  text = ":checkhealth codriver reports which terminal Claude opens in; with tmux configured it reports OK when tmux is on PATH at >= 3.0, and an error naming the missing binary or the found version otherwise."
+
+[[criteria]]
+  id = "c-8"
+  text = "A navigator's memory-dir write allowance follows Claude's memory directory when it isn't beside the transcript — an autoMemoryDirectory setting, or git-root keying when Claude starts in a subdirectory."
+  deferred = ["d619f7e2ab8fe1d4"]
+
+[[criteria]]
+  id = "c-9"
+  text = "bash_allow heads and git subcommands can be limited to a list of projects: a navigator in any other project is refused them, while an unscoped entry keeps working everywhere."
+  deferred = ["8614271224bc794e"]
+
+[[criteria]]
+  id = "c-10"
+  text = "A project directory or env value containing spaces, quotes, `$` or non-ASCII characters reaches the tmux Claude and the attach-command Claude byte-for-byte — the cwd and every env value match what Neovim holds."
+
+[[criteria]]
+  id = "c-11"
+  text = "With tmux not configured, Claude opens in the in-editor pane exactly as today, and a user's own claudecode.terminal settings (provider, split side, external_terminal_cmd) still take effect."
+
+[[criteria]]
+  id = "c-12"
+  text = "Two codriver Neovims pointed at the same tmux session each get their own Claude window, and neither ever reuses, focuses or closes the other's."
+
+[[criteria]]
+  id = "c-13"
+  text = "The prompt context given to an unlinked Claude names :CodriverAttachCmd alongside :CodriverStart as a way to link it."
+
+[[decisions]]
+  key = "tmux_config"
+  choice = "A codriver-owned top-level `tmux` option: `true` or `{ session = \"...\" }`, off when unset. Setting it alongside claudecode.terminal.provider is a config error."
+  why = "Keeps the feature in codriver's own config namespace, not the vendored layer's; a clash with a vendor provider is caught, not guessed."
+  locked = true
+  reversibility = "one-way"
+  confirmed = "sha256:6e9bdde1ae09deed4482e76eac51e57e2a65366144a500d3d9af6a34edb2ebad"
+
+[[decisions]]
+  key = "tmux_session"
+  choice = "With no `session` given, Claude's window goes in a session named `codriver-<project dir basename>` (tmux-forbidden `.` and `:` replaced by `_`), created detached if missing."
+  why = "Fits the other-monitor case: attach once from another terminal; each project stays separate."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "window_lifetime"
+  choice = ":CodriverStop and Neovim exit kill the session's tmux Claude window."
+  why = "Matches the in-editor pane; a Claude left running would be unlinked with no live Neovim, so unenforced. `claude --resume` recovers the conversation."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "bash_allow_scope"
+  choice = "opts.bash_allow.heads / git_subcommands entries may be a plain string (everywhere) or `{ head|subcommand = \"...\", projects = { ... } }` (only inside those projects) — the test_commands entry shape; no new file."
+  why = "Reuses the shape users already know from test_commands.lua and stays in user config, out of any repo's reach."
+  locked = true
+  reversibility = "one-way"
+  confirmed = "sha256:b367e6d4fb6b6a3cd6cd19943df47d0b315959113d9c4b4d238f3b02bfef2b4e"
+
+[[decisions]]
+  key = "memory_dir_trust"
+  choice = "autoMemoryDirectory is honoured only from user settings (~/.claude/settings.json, honouring CLAUDE_CONFIG_DIR) and managed policy; a value from the project's own Claude settings files (shared or local, in the repo's .claude dir) is ignored, so a memory write there fails closed."
+  why = "Whatever path it names becomes navigator-writable; a cloned repo must not be able to widen that."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "attach_cmd_delivery"
+  choice = ":CodriverAttachCmd copies the command to the `+` register (unnamed register when no clipboard) and echoes it."
+  why = "Paste-ready without a second step; echo shows what was copied."
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "tmux_focus"
+  choice = ":CodriverFocus with tmux selects the Claude window in its tmux session; it cannot raise the terminal app."
+  why = "tmux can switch the attached client's window; raising iTerm/Ghostty is a non-goal."
+  reversibility = "reversible"
+
+[[edges]]
+  class = "encoding"
+  outcome = "covered"
+  criteria = ["c-10"]
+
+[[edges]]
+  class = "adjacency"
+  outcome = "covered"
+  criteria = ["c-11"]
+
+[[edges]]
+  class = "concurrency"
+  outcome = "covered"
+  criteria = ["c-12"]
+
+[[edges]]
+  class = "idempotency"
+  outcome = "covered"
+  criteria = ["c-3"]

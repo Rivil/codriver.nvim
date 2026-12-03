@@ -149,10 +149,10 @@ local function dirname(path)
   return path:sub(1, last - 1)
 end
 
----This project's Claude memory directory (locked: memory_dir_source): the
----`memory/` beside the session transcript Claude itself chose, so its slug
----rule and config-dir overrides come for free. Verbatim and unresolved; nil
----when there is no absolute transcript path, which fails closed.
+---The `memory/` beside the session transcript Claude itself chose — the last
+---rung of the memory-directory precedence (c-8, see ctx_memory_dir).
+---Verbatim and unresolved; nil when there is no absolute transcript path,
+---which fails closed.
 ---@param transcript_path any
 ---@return string?
 function M.memory_dir(transcript_path)
@@ -163,19 +163,85 @@ function M.memory_dir(transcript_path)
   return (parent == "/" and "" or parent) .. "/memory"
 end
 
+---This project's Claude memory directory for a call, verbatim and unresolved.
+---
+---`ctx.memory_dir` is what codriver.hook.memory_dir resolved at the entrypoint
+---(c-8), by precedence: managed policy's autoMemoryDirectory, then the user
+---settings' one, then git-root keying when Claude started in a subdirectory of
+---a repo, then the `memory/` beside the transcript. false means the resolver
+---gave no answer, which fails closed. A ctx carrying no memory_dir at all — a
+---caller that never ran the resolver — gets only that last rung. Anything not
+---an absolute path is no memory directory.
+---@param ctx table
+---@return string?
+local function ctx_memory_dir(ctx)
+  local dir = ctx.memory_dir
+  if dir == false then
+    return nil
+  end
+  if dir == nil then
+    return M.memory_dir(ctx.transcript_path)
+  end
+  if type(dir) ~= "string" or dir:sub(1, 1) ~= "/" then
+    return nil
+  end
+  return dir
+end
+
+---True when `dir` is `inner` or one of its ancestors, by path segment.
+---Case-insensitive: on a case-insensitive filesystem /Users/Me is /Users/me,
+---and folding case only ever refuses more.
+---@param dir string
+---@param inner string
+---@return boolean
+local function contains(dir, inner)
+  dir, inner = dir:lower(), inner:lower()
+  if dir == "/" then
+    return true
+  end
+  return inner == dir or inner:sub(1, #dir + 1) == dir .. "/"
+end
+
+---Whether a resolved memory directory equals or contains a directory no
+---memory allowance may cover (c-8): the project root (.dross/ gate results
+---and consent grants live there), Claude's config dir (its settings.json
+---holds the hooks that enforce codriver) or HOME (which holds both). Before
+---c-8 the memory dir always sat under <config>/projects/<slug>/; a user's
+---autoMemoryDirectory can now name any of these.
+---
+---Each is resolved exactly as the memory dir is. A ctx without one of these
+---fields — a caller that never ran live.ctx — skips only that comparison. A
+---field that is set but will not resolve (a dangling link) refuses, since
+---containment cannot then be ruled out.
+---@param memory string the resolved memory directory
+---@param ctx table
+---@return boolean
+local function memory_too_broad(memory, ctx)
+  for _, dir in ipairs({ ctx.project_root or false, ctx.claude_config_dir or false, ctx.home or false }) do
+    if type(dir) == "string" and dir ~= "" then
+      local resolved = M.resolve_path(dir, "/", ctx.realpath)
+      if not resolved or contains(memory, resolved) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 ---@class codriver.WritableRoot
 ---@field path string resolved absolute path
 ---@field label string how the root is named to the navigator
 ---@field kind "dross"|"memory"|"write_allow"
 ---@field excludes string[]? sub-paths of `path` that stay refused (case-insensitive)
 ---@field descendants_only boolean? true: `path` itself is not writable, only what is under it
+---@field shown string? memory root only: the directory as Claude names it, unresolved
 
 ---Every location a navigator may write, each resolved exactly as a write
 ---target is (relative to `ctx.project_root`, through `ctx.realpath`), so the
 ---write branch compares like with like. This is the only allowance source for
 ---navigator writes; the prompt context renders the same list.
 ---@param session { write_allow: table? }?
----@param ctx { project_root: string?, transcript_path: string?, realpath: function? }?
+---@param ctx { project_root: string?, transcript_path: string?, memory_dir: string|false|nil, claude_config_dir: string?, home: string?, realpath: function? }?
 ---@return codriver.WritableRoot[]
 function M.writable_roots(session, ctx)
   local roots = {}
@@ -202,20 +268,26 @@ function M.writable_roots(session, ctx)
     })
   end
 
-  local memory = M.memory_dir(ctx.transcript_path)
-  if memory then
+  local memory = ctx_memory_dir(ctx)
+  memory = memory and memory:gsub("/+$", "")
+  -- The directory's own name, kept as it is: only its parent is resolved. No
+  -- name ("/"), or "." / "..", names no directory of its own: no allowance.
+  local name = memory and memory:match("([^/]*)$")
+  if name and name ~= "" and name ~= "." and name ~= ".." then
     local parent = M.resolve_path(dirname(memory), "/", realpath)
     if parent then
-      local resolved = (parent == "/" and "" or parent) .. "/memory"
+      local resolved = (parent == "/" and "" or parent) .. "/" .. name
       local real = realpath and realpath(resolved)
-      -- A memory/ that is itself a symlink out of its parent, or dangles, is
-      -- not the directory Claude keeps beside the transcript: no allowance.
-      if real == nil or real == resolved then
+      -- A memory directory that is itself a symlink out of its parent, or
+      -- dangles, is not one codriver can show is Claude's: no allowance.
+      -- Nor is one that takes in the project, Claude's config dir or HOME.
+      if (real == nil or real == resolved) and not memory_too_broad(resolved, ctx) then
         table.insert(roots, {
           path = resolved,
           label = "Claude memory directory",
           kind = "memory",
           descendants_only = true,
+          shown = memory,
         })
       end
     end
@@ -297,9 +369,39 @@ local function test_commands_file_rule(target, session, realpath)
   return nil
 end
 
+---The refusal for a write into the project's .dross/gate/ or .dross/local.toml,
+---or nil. Checked ahead of every writable root, as the test-commands file is:
+---their rule says never navigator-writable, so no root — a memory dir set to
+---.dross/, a broad write_allow — may cover them. The project root is resolved
+---as the target is; compared case-insensitively, as covers() compares the
+---dross root's excludes.
+---@param target string the resolved write target
+---@param ctx table
+---@return string? rule
+local function dross_protected_rule(target, ctx)
+  local project = type(ctx.project_root) == "string"
+    and ctx.project_root ~= ""
+    and M.resolve_path(ctx.project_root, "/", ctx.realpath)
+  if not project then
+    return nil
+  end
+  local base = ((project == "/" and "" or project) .. "/.dross/"):lower()
+  local lowered = target:lower()
+  if lowered:sub(1, #base) ~= base then
+    return nil
+  end
+  local rest = lowered:sub(#base + 1)
+  for _, protected in ipairs(DROSS_PROTECTED) do
+    if matches_allowed_prefix(rest, protected.prefix) then
+      return protected.rule
+    end
+  end
+  return nil
+end
+
 ---@param path any
 ---@param session table
----@param ctx { project_root: string?, cwd: string?, transcript_path: string?, realpath: function? }?
+---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, memory_dir: string|false|nil, claude_config_dir: string?, home: string?, realpath: function? }?
 ---@return boolean allowed, string rule
 local function navigator_write(path, session, ctx)
   if type(path) ~= "string" or path == "" or type(ctx) ~= "table" then
@@ -313,7 +415,7 @@ local function navigator_write(path, session, ctx)
   if not target then
     return false, "the write target could not be resolved"
   end
-  local protected_rule = test_commands_file_rule(target, session, ctx.realpath)
+  local protected_rule = test_commands_file_rule(target, session, ctx.realpath) or dross_protected_rule(target, ctx)
   if protected_rule then
     return false, protected_rule
   end
@@ -332,15 +434,16 @@ end
 ---busted-testable and must stay that way.
 ---
 ---`ctx` carries what the entrypoint knows about the filesystem: the project
----root, the payload's cwd and transcript_path, and an injected realpath.
----Without it no navigator write is allowed.
+---root, the payload's cwd and transcript_path, the memory directory it
+---resolved (c-8), and an injected realpath. Without it no navigator write is
+---allowed.
 ---@param payload { tool: string, tool_input: table? }
 ---`session.test_commands` are allowed alongside `session.test_command`; a
 ---refused command that is one of `session.test_commands_elsewhere` is named
 ---as scoped to other projects rather than as off the allowlist.
 ---`session.test_commands_file` is never navigator-writable, whatever covers it.
 ---@param session { live: boolean, role: string?, test_command: string?, test_commands: string[]?, test_commands_elsewhere: string[]?, test_commands_file: string?, bash_allow: table?, write_allow: table? }?
----@param ctx { project_root: string?, cwd: string?, transcript_path: string?, realpath: function? }?
+---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, memory_dir: string|false|nil, claude_config_dir: string?, home: string?, realpath: function? }?
 ---@return { permission: "allow"|"deny", reason: string? }
 function M.decide(payload, session, ctx)
   payload = type(payload) == "table" and payload or {}
@@ -394,10 +497,12 @@ end
 
 ---Appended to every refusal of an unlinked Claude (c-2): it is enforced under a
 ---codriver session it was never started from, so the role reason alone would
----leave it guessing why. Exported so the hook's mirrored fallback text can be
----asserted against it verbatim.
+---leave it guessing why. Names both ways to link one — :CodriverStart and the
+---shell line :CodriverAttachCmd yields. Exported so the hook's mirrored
+---fallback text can be asserted against it verbatim.
 M.UNLINKED_NOTE = "codriver: this Claude is not linked to the live codriver session for this project, "
-  .. "so it is held to that session's role. To link it, start Claude from :CodriverStart in that Neovim."
+  .. "so it is held to that session's role. To link it, start Claude from :CodriverStart in that Neovim, "
+  .. "or run the command :CodriverAttachCmd copies there in any terminal."
 
 ---Decide a call from a Claude carrying no live codriver session of its own,
 ---against every live session whose project contains it (c-1, c-5). Each
@@ -406,7 +511,7 @@ M.UNLINKED_NOTE = "codriver: this Claude is not linked to the live codriver sess
 ---scan order can pick the permissive one. No sessions at all is no guard (c-4).
 ---@param payload { tool: string, tool_input: table? }
 ---@param sessions table[] probe-shaped sessions from codriver.hook.unlinked.match()
----@param ctx { project_root: string?, cwd: string?, realpath: function? }?
+---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, memory_dir: string|false|nil, claude_config_dir: string?, home: string?, realpath: function? }?
 ---@return { permission: "allow"|"deny", reason: string? }
 function M.decide_unlinked(payload, sessions, ctx)
   if type(sessions) ~= "table" then

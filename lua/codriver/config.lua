@@ -32,6 +32,7 @@ local CODRIVER_KEYS = {
   write_allow = true,
   review_on_save = true,
   keys = true,
+  tmux = true,
 }
 
 ---@class CodriverOptions
@@ -41,6 +42,9 @@ local CODRIVER_KEYS = {
 ---@field test_commands_file string|nil Where the test-commands file is: the
 ---user's override as given here; codriver.setup() replaces it with the path it
 ---actually read, and adds the loaded `test_commands` and any `test_commands_error`.
+---@field tmux { session: string|nil }|nil Open Claude in a tmux window instead
+---of the in-editor pane; nil when off. `session` nil means the default
+---`codriver-<project dir basename>`, which is the tmux layer's to compute.
 
 ---Codriver's own defaults.
 ---
@@ -138,12 +142,148 @@ local function validate_string_list(value, field_name)
   end
   for i, entry in ipairs(value) do
     if type(entry) ~= "string" or entry == "" then
+      error(("codriver.config: %s[%d] must be a non-empty string, got %s"):format(field_name, i, vim.inspect(entry)), 3)
+    end
+  end
+end
+
+---A `projects` element is a path that can be placed without guessing what it
+---is relative to: absolute, bare `~`, or `~/…`. The same rule as
+---test_commands.lua's scoped entries, whose shape bash_allow reuses.
+---@param p any
+---@return boolean
+local function valid_project(p)
+  if type(p) ~= "string" or p == "" then
+    return false
+  end
+  return p:sub(1, 1) == "/" or p == "~" or p:sub(1, 2) == "~/"
+end
+
+---True when every key of `t` is 1..#t: a list, with nothing riding along.
+---@param t table
+---@return boolean
+local function is_list(t)
+  local n = 0
+  for _ in pairs(t) do
+    n = n + 1
+  end
+  return n == #t
+end
+
+---Validate a bash_allow list whose entries are a plain non-empty string
+---(allowed everywhere) or `{ [name_key] = "...", projects = { ... } }`
+---(allowed only inside those projects). Resolving a scoped entry against the
+---served project is not done here: config is resolved once, at setup(), before
+---any project is served. Called one frame below `M.resolve`, so errors raise
+---at level 3, matching `validate_string_list`.
+---@param value any
+---@param field_name string e.g. "bash_allow.heads"
+---@param name_key string "head" or "subcommand"
+local function validate_scoped_list(value, field_name, name_key)
+  if type(value) ~= "table" then
+    error(("codriver.config: %s must be a table, got %s"):format(field_name, vim.inspect(value)), 3)
+  end
+  for i, entry in ipairs(value) do
+    local where = ("codriver.config: %s[%d]"):format(field_name, i)
+    if type(entry) == "string" then
+      if entry == "" then
+        error(("%s must be a non-empty string, got %s"):format(where, vim.inspect(entry)), 3)
+      end
+    elseif type(entry) == "table" then
+      for key in pairs(entry) do
+        if key ~= name_key and key ~= "projects" then
+          error(
+            ("%s has unknown field %s (only %s and projects are allowed)"):format(where, tostring(key), name_key),
+            3
+          )
+        end
+      end
+      if type(entry[name_key]) ~= "string" or entry[name_key] == "" then
+        error(("%s.%s must be a non-empty string, got %s"):format(where, name_key, vim.inspect(entry[name_key])), 3)
+      end
+      -- `projects = {}` is malformed, never "everywhere": a plain string says
+      -- everywhere, and an emptied list must not silently widen to it.
+      local projects = entry.projects
+      if type(projects) ~= "table" or not is_list(projects) or #projects == 0 then
+        error(("%s.projects must be a non-empty list of paths"):format(where), 3)
+      end
+      for j, p in ipairs(projects) do
+        if not valid_project(p) then
+          error(
+            ("%s.projects[%d] must be an absolute path or start with ~/, got %s"):format(where, j, vim.inspect(p)),
+            3
+          )
+        end
+      end
+    else
       error(
-        ("codriver.config: %s[%d] must be a non-empty string, got %s"):format(field_name, i, vim.inspect(entry)),
+        ("%s must be a non-empty string or a { %s = ..., projects = { ... } } table, got %s"):format(
+          where,
+          name_key,
+          vim.inspect(entry)
+        ),
         3
       )
     end
   end
+end
+
+---Resolve `opts.tmux`: nil/false is off, `true` or `{ session = "..." }` on.
+---
+---A given session name may not contain `.` or `:`. tmux rewrites both itself
+---when it creates the session, so the name codriver later looks up by exact
+---match would never be found again. An empty name is refused for the same
+---reason: tmux would invent one.
+---
+---Setting it alongside the user's own `claudecode.terminal.provider` is an
+---error rather than a guess at which one wins (locked: tmux_config). Read from
+---the user's `claudecode` table, never the merged one: `claudecode_defaults`
+---injects `provider = "auto"` there, and that is not the user asking for it.
+---Called one frame below `M.resolve`, so errors raise at level 3.
+---@param value any
+---@param user_claudecode table|nil `opts.claudecode`, already checked to be a table or nil
+---@return { session: string|nil }|nil
+local function resolve_tmux(value, user_claudecode)
+  if value == nil or value == false then
+    return nil
+  end
+  local resolved
+  if value == true then
+    resolved = {}
+  elseif type(value) == "table" then
+    for key in pairs(value) do
+      if key ~= "session" then
+        error(("codriver.config: unknown key under `tmux`: %s. The only key is: session"):format(tostring(key)), 3)
+      end
+    end
+    local session = value.session
+    if session ~= nil then
+      if type(session) ~= "string" or session == "" or session:find("[.:]") then
+        error(
+          ("codriver.config: tmux.session must be a non-empty string without `.` or `:` (tmux rewrites both), got %s"):format(
+            vim.inspect(session)
+          ),
+          3
+        )
+      end
+    end
+    resolved = { session = session }
+  else
+    error(
+      ("codriver.config: tmux must be true, false or a { session = ... } table, got %s"):format(vim.inspect(value)),
+      3
+    )
+  end
+
+  local terminal = user_claudecode and user_claudecode.terminal
+  if type(terminal) == "table" and terminal.provider ~= nil then
+    error(
+      "codriver.config: tmux and claudecode.terminal.provider are both set — tmux replaces the terminal provider, "
+        .. "so set one or the other",
+      3
+    )
+  end
+  return resolved
 end
 
 ---Sorted list of the option names codriver accepts at the top level.
@@ -266,10 +406,7 @@ function M.resolve(opts, channel)
   local review_on_save = M.defaults.review_on_save
   if opts.review_on_save ~= nil then
     if type(opts.review_on_save) ~= "boolean" then
-      error(
-        ("codriver.config: review_on_save must be a boolean, got %s"):format(vim.inspect(opts.review_on_save)),
-        2
-      )
+      error(("codriver.config: review_on_save must be a boolean, got %s"):format(vim.inspect(opts.review_on_save)), 2)
     end
     review_on_save = opts.review_on_save
   end
@@ -305,10 +442,10 @@ function M.resolve(opts, channel)
       error(("codriver.config: bash_allow must be a table, got %s"):format(vim.inspect(opts.bash_allow)), 2)
     end
     if opts.bash_allow.heads ~= nil then
-      validate_string_list(opts.bash_allow.heads, "bash_allow.heads")
+      validate_scoped_list(opts.bash_allow.heads, "bash_allow.heads", "head")
     end
     if opts.bash_allow.git_subcommands ~= nil then
-      validate_string_list(opts.bash_allow.git_subcommands, "bash_allow.git_subcommands")
+      validate_scoped_list(opts.bash_allow.git_subcommands, "bash_allow.git_subcommands", "subcommand")
     end
     bash_allow = deep_copy(opts.bash_allow)
   end
@@ -318,6 +455,7 @@ function M.resolve(opts, channel)
     write_allow = deep_copy(opts.write_allow)
   end
   local keys = resolve_keys(opts.keys)
+  local tmux = resolve_tmux(opts.tmux, opts.claudecode)
 
   local claudecode = deep_merge(M.claudecode_defaults, opts.claudecode)
   claudecode.env = claudecode.env or {}
@@ -369,6 +507,7 @@ function M.resolve(opts, channel)
       bash_allow = bash_allow,
       write_allow = write_allow,
       keys = keys,
+      tmux = tmux,
     },
     claudecode = claudecode,
   }
