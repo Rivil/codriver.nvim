@@ -1,11 +1,11 @@
 [verify]
   phase = "external-terminal-tmux"
-  generated_at = 2026-12-03T11:42:15.487769Z
-  verdict = "partial"
+  generated_at = 2026-12-03T12:05:18.230648Z
+  verdict = "pass"
   finalized = true
-  finalized_at = 2026-12-03T11:47:59.901543Z
-  measured_commit = "42cd832ff791cda996f131ebd2d9b4dccd92c870"
-  measured_tree = "c4b0c811b5d7dfa5c2bd6d3fa23998a66f557055"
+  finalized_at = 2026-12-03T12:06:14.666673Z
+  measured_commit = "0d54eb6822060a3b7b9dce44117c17dab1c81981"
+  measured_tree = "8208ae7dd97b9c6cc16343c57facab6a12f21148"
 
 [summary]
   mutation_status = "skipped"
@@ -61,14 +61,14 @@
 [[criterion]]
   id = "c-7"
   status = "covered"
-  tests = ["tests/nvim/health_check.lua:native/snacks/external/none 'Claude opens in' lines; tmux 3.4 session w OK with socket + attach -t =w; 3.0 OK; 2.9a ERROR naming 2.9a and 3.0; no tmux ERROR naming tmux and PATH"]
-  notes = "every branch of the criterion asserted; see FLAG on unparsed real-world version strings"
+  tests = ["tests/nvim/health_check.lua:native/snacks/external/none 'Claude opens in' lines; tmux 3.4 session w OK with socket + attach -t =w; 3.0 OK; 2.9a ERROR naming 2.9a and 3.0; no tmux ERROR naming tmux and PATH", "tests/codriver/tmux_spec.lua:release candidates tmux 3.5-rc / 3.0-rc5 ok on major.minor; 2.9-rc too_old naming 3.0; tmux openbsd-7.4 / openbsd-6.7 ok; openbsd-6.6 too_old naming 3.0; tmux master / '' / tmux 3 unparsed"]
+  notes = "every branch of the criterion asserted; real-world version strings (release candidates, OpenBSD base tmux) now parse instead of reporting ERROR on a usable tmux — prior FLAG closed by t-15"
 
 [[criterion]]
   id = "c-8"
   status = "covered"
-  tests = ["tests/nvim/enforcement_memory_check.lua:$CLAUDE_CONFIG_DIR autoMemoryDirectory allowed via real hook; same value in project .claude settings denied + file absent; git-root keyed memory allowed from <repo>/sub, subdir slug denied", "tests/codriver/hook_memory_dir_spec.lua:precedence, ~/.claude fallback, managed wins (darwin/linux), never opens <project>/.claude"]
-  notes = "user-setting and git-root paths proven through the real hook; managed-policy rung unit-only (FLAG)"
+  tests = ["tests/nvim/enforcement_memory_check.lua:$CLAUDE_CONFIG_DIR autoMemoryDirectory allowed via real hook; same value in project .claude settings denied + file absent; git-root keyed memory allowed from <repo>/sub, subdir slug denied", "tests/codriver/hook_memory_dir_spec.lua:precedence, ~/.claude fallback, managed wins (darwin/linux), never opens <project>/.claude", "tests/codriver/hook_live_memory_spec.lua:live.memory_dir with only the OS edge faked — Darwin lowered to the darwin managed path, outranking the user setting; Linux opens only the linux path; FreeBSD falls to the user setting; managed ENOENT falls through, EACCES fails closed (false)"]
+  notes = "user-setting and git-root paths proven through the real hook; managed-policy rung now exercised through live's own wiring (sysname mapping, real read_file, fail-closed pcall) — prior FLAG closed by t-16"
 
 [[criterion]]
   id = "c-9"
@@ -182,6 +182,10 @@
 
 [[finding]]
   severity = "NOTE"
+  text = "skipped tests/codriver/hook_live_memory_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
   text = "skipped tests/codriver/hook_memory_dir_spec.lua: no mutation adapter for .lua"
 
 [[finding]]
@@ -265,16 +269,8 @@
   text = "skipped tests/nvim/unlinked_guard_check.lua: no mutation adapter for .lua"
 
 [[finding]]
-  severity = "FLAG"
-  text = "c-7: tmux.parse_version (lua/codriver/tmux.lua:83) accepts only `tmux X.Y[a-z]` and `tmux next-X.Y`; real outputs like OpenBSD base `tmux openbsd-7.x` or release candidates `tmux 3.5-rc` are `unparsed`, so checkhealth reports ERROR and :CodriverStart refuses on a usable tmux (t-2 review FLAG, still open)"
-
-[[finding]]
-  severity = "FLAG"
-  text = "c-8: managed-policy autoMemoryDirectory precedence is tested only in hook_memory_dir_spec with fake deps; the live wiring (live.lua uname.sysname platform mapping + real managed-settings read) is never exercised — enforcement_memory_check aborts if managed settings exist"
-
-[[finding]]
   severity = "NOTE"
-  text = "mutation skipped: no mutation adapter for .lua — verdict rests on criterion coverage; full suite observed green at verify time (busted 635/0/0, test-nvim all checks passed)"
+  text = "mutation skipped: no mutation adapter for .lua — verdict rests on criterion coverage; full suite observed green on this code tree before commit 53b9e5a (busted 647/0/0, test-nvim all checks passed); the verify run itself ran no suite"
 
 [[finding]]
   severity = "NOTE"
@@ -307,3 +303,7 @@
 [[finding]]
   severity = "NOTE"
   text = "attach quote() treats `=` as safe, so a word starting with `=` would be zsh EQUALS-expanded; no current caller emits one (t-3 review FLAG)"
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-8: managed-policy rung is proven through live.memory_dir, not end to end through the hook with a real managed-settings file (enforcement_memory_check still aborts when one exists); the hook-to-live.ctx chain is proven by the user-setting leg"

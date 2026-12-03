@@ -1,6 +1,6 @@
 {
   "phase": "external-terminal-tmux",
-  "generated_at": "2026-12-03T11:42:15.487769Z",
+  "generated_at": "2026-12-03T12:05:18.230648Z",
   "languages": null,
   "skipped": [
     {
@@ -81,6 +81,10 @@
     },
     {
       "file": "tests/codriver/hook_decision_spec.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
+      "file": "tests/codriver/hook_live_memory_spec.lua",
       "reason": "no mutation adapter for .lua"
     },
     {
@@ -178,6 +182,8 @@
       ".dross/phases/external-terminal-tmux/panel/verification.md",
       ".dross/phases/external-terminal-tmux/plan.toml",
       ".dross/phases/external-terminal-tmux/spec.toml",
+      ".dross/phases/external-terminal-tmux/tests.json",
+      ".dross/phases/external-terminal-tmux/verify.toml",
       ".dross/phases/navigator-writes/spec.toml",
       ".dross/phases/scoped-test-commands/spec.toml",
       ".dross/project.toml",
@@ -201,6 +207,7 @@
       "tests/codriver/attach_spec.lua",
       "tests/codriver/config_spec.lua",
       "tests/codriver/hook_decision_spec.lua",
+      "tests/codriver/hook_live_memory_spec.lua",
       "tests/codriver/hook_memory_dir_spec.lua",
       "tests/codriver/hook_notify_spec.lua",
       "tests/codriver/hook_prompt_context_spec.lua",
@@ -233,7 +240,7 @@
       ".dross/phases/external-terminal-tmux/changes.json": [
         {
           "start": 1,
-          "end": 989
+          "end": 1060
         }
       ],
       ".dross/phases/external-terminal-tmux/panel/mvp.md": [
@@ -263,13 +270,25 @@
       ".dross/phases/external-terminal-tmux/plan.toml": [
         {
           "start": 1,
-          "end": 234
+          "end": 254
         }
       ],
       ".dross/phases/external-terminal-tmux/spec.toml": [
         {
           "start": 1,
           "end": 128
+        }
+      ],
+      ".dross/phases/external-terminal-tmux/tests.json": [
+        {
+          "start": 1,
+          "end": 1018
+        }
+      ],
+      ".dross/phases/external-terminal-tmux/verify.toml": [
+        {
+          "start": 1,
+          "end": 309
         }
       ],
       ".dross/phases/navigator-writes/spec.toml": [
@@ -649,7 +668,7 @@
       "lua/codriver/tmux.lua": [
         {
           "start": 1,
-          "end": 440
+          "end": 475
         }
       ],
       "lua/codriver/tmux_provider.lua": [
@@ -708,6 +727,12 @@
         {
           "start": 1008,
           "end": 1008
+        }
+      ],
+      "tests/codriver/hook_live_memory_spec.lua": [
+        {
+          "start": 1,
+          "end": 155
         }
       ],
       "tests/codriver/hook_memory_dir_spec.lua": [
@@ -823,7 +848,7 @@
       "tests/codriver/tmux_spec.lua": [
         {
           "start": 1,
-          "end": 623
+          "end": 654
         }
       ],
       "tests/nvim/attach_cmd_check.lua": [
@@ -1013,6 +1038,6 @@
     "source": "git+changes"
   },
   "measured_on": "local",
-  "measured_commit": "42cd832ff791cda996f131ebd2d9b4dccd92c870",
-  "measured_tree": "c4b0c811b5d7dfa5c2bd6d3fa23998a66f557055"
+  "measured_commit": "0d54eb6822060a3b7b9dce44117c17dab1c81981",
+  "measured_tree": "8208ae7dd97b9c6cc16343c57facab6a12f21148"
 }
