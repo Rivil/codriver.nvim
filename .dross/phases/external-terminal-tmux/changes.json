@@ -2,5 +2,280 @@
   "phase": "external-terminal-tmux",
   "base": "milestone/v0.4",
   "base_commit": "bbecf0b015bff7aa39cdacf7767b4764f5ee3c35",
-  "tasks": {}
+  "tasks": {
+    "t-1": {
+      "files": [
+        "lua/codriver/config.lua",
+        "tests/codriver/config_spec.lua",
+        "README.md",
+        "tests/codriver/readme_spec.lua",
+        "lua/codriver/init.lua"
+      ],
+      "commit": "d7484c8",
+      "completed_at": "2026-12-03T09:29:05.794159Z",
+      "landmarks": [
+        {
+          "feature": "tmux terminal",
+          "symbol": "resolve_tmux",
+          "loc": "lua/codriver/config.lua:246",
+          "what": "validates the tmux option, rejects a clash with the user's claudecode.terminal.provider, and accepts project-scoped bash_allow entries"
+        }
+      ]
+    },
+    "t-2": {
+      "files": [
+        "lua/codriver/tmux.lua",
+        "tests/codriver/tmux_spec.lua"
+      ],
+      "commit": "dad1ed8",
+      "completed_at": "2026-12-03T09:37:03.829529Z",
+      "landmarks": [
+        {
+          "feature": "tmux terminal",
+          "symbol": "Client:launch_window",
+          "loc": "lua/codriver/tmux.lua:291",
+          "what": "argv-only tmux client: version probe, exact-target session/window ops, owner-tagged Claude windows looked up live across sessions"
+        }
+      ]
+    },
+    "t-3": {
+      "files": [
+        "lua/codriver/attach.lua",
+        "tests/codriver/attach_spec.lua",
+        "tests/nvim/terminal_env_check.lua"
+      ],
+      "commit": "e0921a2",
+      "completed_at": "2026-12-03T09:48:33.810511Z",
+      "landmarks": [
+        {
+          "feature": "attach command",
+          "symbol": "M.run",
+          "loc": "lua/codriver/attach.lua:190",
+          "what": "builds a one-line fish/sh-safe cd+env+claude command for a linked external Claude and copies it to the + (or unnamed) register"
+        }
+      ]
+    },
+    "t-4": {
+      "files": [
+        "lua/codriver/hook/decision.lua",
+        "lua/codriver/hook/notify.lua",
+        "scripts/codriver-hook.lua",
+        "tests/codriver/hook_decision_spec.lua",
+        "tests/codriver/hook_notify_spec.lua",
+        "tests/codriver/hook_prompt_context_spec.lua",
+        "tests/nvim/unlinked_guard_check.lua"
+      ],
+      "commit": "2a91b23",
+      "completed_at": "2026-12-03T09:51:35.945952Z",
+      "landmarks": [
+        {
+          "feature": "unlinked session guard",
+          "symbol": "M.UNLINKED_NOTE",
+          "loc": "lua/codriver/hook/decision.lua:400",
+          "what": "unlinked refusals, the WARN and the unlinked prompt context name :CodriverAttachCmd alongside :CodriverStart"
+        }
+      ]
+    },
+    "t-5": {
+      "files": [
+        "lua/codriver/hook/memory_dir.lua",
+        "tests/codriver/hook_memory_dir_spec.lua"
+      ],
+      "commit": "fd55694",
+      "completed_at": "2026-12-03T09:54:28.184837Z",
+      "landmarks": [
+        {
+          "feature": "navigator memory writes",
+          "symbol": "M.resolve",
+          "loc": "lua/codriver/hook/memory_dir.lua:147",
+          "what": "resolves Claude's memory dir by managed \u003e user autoMemoryDirectory \u003e git-root slug \u003e beside-transcript, never reading project .claude settings"
+        }
+      ]
+    }
+  },
+  "reviews": {
+    "t-1": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-9",
+          "text": "Config now accepts scoped bash_allow table entries and the README shows them, but downstream code still assumes strings: merge_set (lua/codriver/hook/bash.lua:174-176) puts each table in as a set key, and sorted_keys then calls table.sort on a mix of strings and tables (hook/bash.lua:289 via runnable_examples in the prompt_context hook; health.lua:103 via check_bash_allowlist), which raises 'attempt to compare table with string'. Until the sibling state-writer task resolves scoped entries before they reach these paths, any user who configures the documented shape breaks prompt context and :checkhealth.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The tmux/provider clash check reads opts.claudecode rather than the merged table, and a test pins this with tmux = true plus the injected provider = \"auto\".",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "init.lua patch version bump 0.4.3 -\u003e 0.4.4 is in the task's declared files.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-2": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-12",
+          "text": "lua/codriver/tmux.lua:332 launch_window discards the result of the cleanup `self:run({\"kill-window\", \"-t\", window})` after set-option fails, with no comment explaining why. If the kill fails, an untagged Claude window that no ownership lookup can find is left behind and nothing reports it. Either add the kill error to the returned err or comment why ignoring it is acceptable.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/tmux.lua:378 Client:owns returns plain false when display-message fails, so select_window/kill_window report 'gone or not this Neovim's' for a timeout or missing tmux and the real tmux error is lost. Failing closed is right, but the cause should be passed through.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/tmux.lua:344 no_server treats any 'error connecting to' as 'no server running'. tmux uses that message for non-ENOENT socket errors such as EACCES, so own_window reports no window (nil, nil) instead of an error when the socket is not accessible.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The test_contract says every -t target starts with '='. Window targets use the bare @id instead. This is correct for tmux, because '=@3' is matched as a window name rather than an id, and the prefix-matching fake still covers every session target.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "parse_version marks vendor strings such as OpenBSD base 'tmux openbsd-7.x' as unparsed, so checkhealth would report an error on that platform.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-7",
+          "text": "parse_version accepts only `tmux X.Y[letters]` and `tmux next-X.Y`; real outputs like OpenBSD base `tmux openbsd-7.4` and release candidates such as `tmux 3.4-rc` come back as `unparsed`, so checkhealth would fail on those systems (lua/codriver/tmux.lua:154)",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "The shell-string argv test creates a temp dir and a fake claude script, and removes them only after its assertions pass, so a failing run leaves them behind (tests/codriver/tmux_spec.lua shell-string case)",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-12",
+          "text": "test_contract says every -t target starts with '='. Window targets use the bare @id instead, which is correct: tmux resolves '@' ids before '=' exact-name matching, so '=@3' would match nothing. The prefix-matching fake still fails if '=' is dropped from a session target",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Client:run pcalls the runner and turns raises, non-table results, exit 124 and non-zero exits into {ok=false, err}, and the tests cover each case",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-3": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "tests/nvim/terminal_env_check.lua exempts lua/codriver/attach.lua from the CLAUDE_CODE_SSE_PORT-assignment check, justified by 'tests/nvim/attach_cmd_check.lua pins its env key-for-key' -- that file does not exist in the tree and is not in this task's files, so the exemption currently rests on a guard that is absent; attach.env()'s parity with the vendored builder is only pinned by a hand-written expected table in attach_spec.lua",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/attach.lua default_deps().claude_config returns `(claudecode.state or {}).config or {}` and run() adds `or {}`: if the vendored config were absent the attach command would silently omit claudecode.env (CODRIVER_*) and terminal_cmd with nothing surfaced; unlikely after ensure_server succeeds, but it is a quiet fallback",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "quote() treats `=` as safe, so a word beginning with `=` (e.g. `=ls`) is emitted unquoted and zsh's EQUALS expansion rewrites it; current callers (absolute dir, KEY=value words) never start with `=`, but quote() is presented as a general byte-equal quoter",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "fish itself is not exercised by the round-trip tests (SHELLS is sh/bash/zsh); fish safety rests on the structural single-quoted-run check, which matches the test_contract wording",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-4": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "the mirror check now lifts the literal with a one-line, escape-free pattern and compares for equality, which is stricter than the old containment check; the comment above the hook's literal now documents this constraint",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-5": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-8",
+          "text": "memory_dir.lua:150 M.MANAGED_SETTINGS[deps.platform] only knows darwin and linux. Any other platform (e.g. Windows, whose managed-settings.json lives under ProgramData) silently skips the managed source, so a user value could win where Claude would apply managed policy. The repo defines no platform value set and the contract names only darwin/linux, so this is not blocking.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-8",
+          "text": "The module promises 'Never raises', but resolve only guards deps.decode with pcall. A deps.read, deps.kind or deps.getenv that raises, or a nil deps, will propagate. Whatever adapter wires the real fs in needs to be non-raising, or resolve should guard those calls too.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "memory_dir.lua:147-149 drops the decode error and returns nil. The doc comment ('nil when the file is missing, corrupt, ...') and the test_contract ('corrupt JSON falls through ... without raising') state this fall-through, so it counts as a commented discard.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "This is the only spec that require()s dkjson. It resolves only because busted 2.2.0 depends on it transitively; the other specs fake vim.json locally.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    }
+  }
 }

@@ -7,7 +7,7 @@ task_seq = 14
   id = "t-1"
   wave = 1
   title = "Validate tmux option and scoped bash_allow"
-  files = ["lua/codriver/config.lua", "tests/codriver/config_spec.lua", "README.md", "tests/codriver/readme_spec.lua"]
+  files = ["lua/codriver/config.lua", "tests/codriver/config_spec.lua", "README.md", "tests/codriver/readme_spec.lua", "lua/codriver/init.lua"]
   description = """
 Add top-level `tmux` (`true` | `{ session = "..." }`, off when nil/false) to CODRIVER_KEYS; raise when the user's own opts.claudecode.terminal.provider is set alongside it (not the injected default).
 Accept bash_allow.heads / git_subcommands entries as a plain string or `{ head|subcommand = "...", projects = {...} }`.
@@ -23,7 +23,7 @@ Document `tmux`, the scoped bash_allow shape and :CodriverAttachCmd in the READM
     "bash_allow.heads = { \"rg\", { head = \"make\", projects = { \"~/p\" } } } resolves unchanged; { head = \"make\" }, { head = \"make\", projects = {} }, { head = \"\", projects = { \"/a\" } }, projects = { \"rel/p\" }, a { subcommand = ... } entry under heads and an entry with an extra key each raise naming bash_allow.heads[i]; git_subcommands gets the mirror cases with `subcommand`",
     "readme_spec fails if the Options block stops showing `tmux = `, the `projects = {` bash_allow shape, or :CodriverAttachCmd",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-2"
@@ -35,17 +35,17 @@ New argv-only wrapper over `tmux` with an injected runner and exepath, no vim.* 
 """
   covers = ["c-1", "c-7", "c-10", "c-12"]
   test_contract = ["version: \"tmux 3.0\", \"tmux 3.7b\", \"tmux next-3.6\" are supported; \"tmux 2.9a\" is too_old with err containing \"2.9a\" and \"3.0\"; \"tmux master\" or \"\" gives an err quoting the raw string", "exepath(\"tmux\") == \"\" returns {ok=false} with err naming \"tmux\" and \"PATH\", and the runner is never called", "session_name(\"/w/my.proj:x\") == \"codriver-my_proj_x\"; a trailing slash is ignored; \"/w/café\" keeps its UTF-8 bytes; \"/\" yields a non-empty valid name", "every -t target starts with \"=\" — a fake runner that prefix-matches \"codriver-foobar\" for \"-t codriver-foo\" fails the spec if `=` is dropped", "new-session failing with \"duplicate session\" is treated as success (two Neovims racing to create)", "launch argv carries `-c <dir>` verbatim and one `-e KEY=value` per entry; values with space, `'`, `\"`, `$`, `\\`, newline and \"ü\" arrive byte-equal; the Claude argv always has >= 2 elements (env prefix) — a bare {\"claude\"} fails the spec", "launch_window sets @codriver_owner to the given address:pid token", "-P -F output not matching ^@%d+$ returns an error result, never a raise", "own_window over list-windows lines owned by A and B returns only A's id; with only B's window it returns nil", "kill_window/select_window issue no argv when the window's @codriver_owner differs from the token, or when display-message reports the window gone", "new-window exiting 1 with stderr \"boom\" returns {ok=false, err containing \"boom\"}; a runner timeout returns an error result, never a raise", "attach_hint for socket \"/s/x y\" and session \"w\" yields a command that quotes the socket path and targets \"=w\"", "launch_window given the vendored shell-string command `claude --resume --model x` passes it so the Claude process receives argv {\"--resume\",\"--model\",\"x\"} — treating the string as one program name fails this; the bare-path case still yields the >= 2-element env-prefixed argv", "own_window finds the owned window by its @codriver_owner tag across all sessions (list-windows -a), so a window whose session was renamed is still found — a lookup scoped to `-t =<session>` fails this"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-3"
   wave = 1
   title = "Build and deliver the attach command"
-  files = ["lua/codriver/attach.lua", "tests/codriver/attach_spec.lua"]
+  files = ["lua/codriver/attach.lua", "tests/codriver/attach_spec.lua", "tests/nvim/terminal_env_check.lua"]
   description = "New module. attach.env() mirrors the vendored get_claude_command_and_env: ENABLE_IDE_INTEGRATION, FORCE_CODE_TERMINAL, CLAUDE_CODE_SSE_PORT, claudecode.env including CODRIVER_*, loopback no_proxy/NO_PROXY.\nattach.command() emits one line `cd -- <dir> && env K=V … <terminal_cmd or claude>` with fish-safe quoting (`'` and `\\` kept outside single-quoted runs); the terminal_cmd shell string is emitted as shell words, not quoted as one program name. A dir or env value containing a newline is refused with an error naming it (a one-line command cannot carry it in sh or fish).\nattach.run(deps) calls ensure_server, writes the `+` register (unnamed when no clipboard) and echoes; deps injected."
   covers = ["c-4", "c-10"]
   test_contract = ["quote() never leaves a backslash inside a single-quoted run — no `'[^']*\\\\[^']*'` match in output for a corpus of space, `'`, `\"`, `\\`, `$` and non-ASCII values (fish-safe)", "quote() round-trips `it's \"x\" $HOME \\ ü` and the empty string byte-equal through `sh -c 'printf %s …'`; the command is a single line", "ensure_server returning an error: no register write, an ERROR notify, nothing echoed", "has('clipboard') == 0 writes the unnamed register and leaves `+` untouched; == 1 delivers exactly { command } to a g:clipboard fake's copy[\"+\"]; the echo contains the command in both cases", "CLAUDE_CODE_SSE_PORT is the port ensure_server just returned on a cold start, not nil", "the cd target is state.serving(), not getcwd() after a `:cd` elsewhere", "with claudecode.terminal_cmd = `claude --resume`, running the command under sh execs claude with argv {\"--resume\"} — quoting the whole string as one word (a program named \"claude --resume\") fails this", "a serving dir or env value containing a newline makes command() return an error naming that dir or key, and run() notifies ERROR and writes no register — a multi-line command in the register fails this"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-4"
@@ -63,7 +63,7 @@ Reword decision.UNLINKED_NOTE, its verbatim mirror in scripts/codriver-hook.lua 
     "hook_notify_spec: the notify.unlinked WARN contains both commands (extends the existing \":CodriverStart\" assertion)",
     "hook_prompt_context_spec: build(kind = \"unlinked\") contains \":CodriverAttachCmd\" and kind = \"linked\" does not — a refactor that stops appending UNLINKED_NOTE fails this",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-5"
@@ -83,7 +83,7 @@ New pure resolve(ctx, deps) with injected fs/env/platform. Returns ONE dir by pr
     "a git root containing non-ASCII bytes, or a slug over 200 chars, yields no git-root result (fail closed rather than emulate Claude's truncation)",
     "no git root and no setting resolves \"/c/projects/-r-sub/memory\" (today's behaviour); no transcript and no setting resolves nil",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-6"
