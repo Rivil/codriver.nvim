@@ -267,7 +267,7 @@ describe("codriver.hook.state", function()
       local foo = state.path()
 
       assert.are.equal("/xdg/state/codriver/4242.json", unset)
-      assert.are.equal(unset, foo, "path() moved with NVIM_APPNAME — it is built from stdpath(\"state\") again")
+      assert.are.equal(unset, foo, 'path() moved with NVIM_APPNAME — it is built from stdpath("state") again')
       assert.are.equal("/xdg/state/codriver", state.dir())
     end)
 
@@ -445,6 +445,90 @@ describe("codriver.hook.state", function()
       assert.is_nil(live.test_commands)
       assert.is_nil(live.test_commands_elsewhere)
       assert.is_nil(live.test_commands_file)
+    end)
+  end)
+
+  describe("scoped bash_allow (c-9)", function()
+    local P, Q = "/w/a", "/w/q"
+    -- What fs_realpath reports: /w/link is a symlink to P, and /w/ab shares
+    -- P's prefix without being inside it.
+    local REAL = {
+      [P] = P,
+      [P .. "/sub"] = P .. "/sub",
+      ["/w/link"] = P,
+      ["/w/ab"] = "/w/ab",
+      [Q] = Q,
+    }
+
+    before_each(function()
+      _G.vim.uv.fs_realpath = function(p)
+        return REAL[p]
+      end
+    end)
+
+    local function heads_after_serving(dir, bash_allow)
+      state.set_serving(dir)
+      state.publish({ role = "navigator", bash_allow = bash_allow })
+      return state.read(state.path()).bash_allow
+    end
+
+    local HEADS = {
+      heads = {
+        "rg",
+        { head = "make", projects = { P } },
+        { head = "cargo", projects = { Q } },
+      },
+    }
+
+    it("publishes only the heads that apply in the served project, as plain strings", function()
+      assert.are.same({ "rg", "make" }, heads_after_serving(P, HEADS).heads)
+    end)
+
+    it("publishes only unscoped heads while nothing is served", function()
+      assert.are.same({ "rg" }, heads_after_serving(nil, HEADS).heads)
+    end)
+
+    it("matches on a path-segment boundary: /w/ab is not inside /w/a", function()
+      assert.are.same({ "rg" }, heads_after_serving("/w/ab", HEADS).heads)
+    end)
+
+    it("includes a scoped head through a symlink to its project, and in a subdirectory of it", function()
+      assert.are.same({ "rg", "make" }, heads_after_serving("/w/link", HEADS).heads)
+      assert.are.same({ "rg", "make" }, heads_after_serving(P .. "/sub", HEADS).heads)
+    end)
+
+    it("resolves git_subcommands the same way, by `subcommand`", function()
+      local allow = {
+        git_subcommands = {
+          "fetch",
+          { subcommand = "push", projects = { P } },
+          { subcommand = "rebase", projects = { Q } },
+        },
+      }
+      assert.are.same({ "fetch", "push" }, heads_after_serving(P, allow).git_subcommands)
+      assert.are.same({ "fetch", "rebase" }, heads_after_serving(Q, allow).git_subcommands)
+      assert.are.same({ "fetch" }, heads_after_serving(nil, allow).git_subcommands)
+    end)
+
+    it("keeps the resolution on a role-flip republish and on set_serving's republish", function()
+      state.publish({ role = "navigator", bash_allow = HEADS })
+      state.set_serving(P)
+      assert.are.same({ "rg", "make" }, state.read(state.path()).bash_allow.heads)
+
+      -- What init's role.on_change does: republish with the raw config again.
+      state.publish({ role = "driver", bash_allow = HEADS })
+      local record = state.read(state.path())
+      assert.are.equal("driver", record.role)
+      assert.are.same({ "rg", "make" }, record.bash_allow.heads)
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() })
+      assert.are.same({ "rg", "make" }, live.bash_allow.heads)
+    end)
+
+    it("leaves a plain-string bash_allow exactly as it was", function()
+      local plain = { heads = { "rg", "fd" }, git_subcommands = { "fetch" } }
+      local published = heads_after_serving(nil, plain)
+      assert.are.same(plain, published)
     end)
   end)
 
