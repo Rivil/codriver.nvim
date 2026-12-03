@@ -157,8 +157,10 @@ _introduced navigator-writes · 32a35fb_
 
 `require("codriver").setup()` resolves options, runs the vendored setup inside
 the capture shim, starts a session only when `auto_start` is opted in, ensures
-an RPC address, and publishes/republishes the live role plus `test_command`
-and `bash_allow` to the session state file — surviving a role-flip republish
+an RPC address, and publishes/republishes the live role plus `test_command`,
+`bash_allow`, `test_commands` (the test commands runnable in the served
+project), `test_commands_elsewhere` (those scoped only to other projects) and
+`test_commands_file` (the path they were loaded from) to the session state file — surviving a role-flip republish
 and exposing the resolved config on the module itself for `health.lua` to read
 without touching disk — clearing state on `VimLeavePre`.
 
