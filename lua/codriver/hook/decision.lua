@@ -394,10 +394,12 @@ end
 
 ---Appended to every refusal of an unlinked Claude (c-2): it is enforced under a
 ---codriver session it was never started from, so the role reason alone would
----leave it guessing why. Exported so the hook's mirrored fallback text can be
----asserted against it verbatim.
+---leave it guessing why. Names both ways to link one — :CodriverStart and the
+---shell line :CodriverAttachCmd yields. Exported so the hook's mirrored
+---fallback text can be asserted against it verbatim.
 M.UNLINKED_NOTE = "codriver: this Claude is not linked to the live codriver session for this project, "
-  .. "so it is held to that session's role. To link it, start Claude from :CodriverStart in that Neovim."
+  .. "so it is held to that session's role. To link it, start Claude from :CodriverStart in that Neovim, "
+  .. "or run the command :CodriverAttachCmd copies there in any terminal."
 
 ---Decide a call from a Claude carrying no live codriver session of its own,
 ---against every live session whose project contains it (c-1, c-5). Each

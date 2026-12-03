@@ -66,7 +66,8 @@ function M.unlinked(payload)
   vim.notify(
     (
       "codriver: Claude session %s is not linked to this codriver session but is working in its project — "
-      .. "it is held to the current role. Start Claude from :CodriverStart to link it."
+      .. "it is held to the current role. Start Claude from :CodriverStart, or run the command "
+      .. ":CodriverAttachCmd copies in any terminal, to link it."
     ):format(shown),
     vim.log.levels.WARN
   )

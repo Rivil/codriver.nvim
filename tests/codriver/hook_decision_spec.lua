@@ -974,9 +974,23 @@ describe("codriver.hook.decision", function()
       end
     end)
 
+    it("names both :CodriverStart and :CodriverAttachCmd in every deny (c-5)", function()
+      local denied = 0
+      for _, p in ipairs(PARITY) do
+        local result = decision.decide_unlinked(p, { NAVIGATOR }, CTX)
+        if result.permission == "deny" then
+          denied = denied + 1
+          assert.is_truthy(result.reason:find(":CodriverStart", 1, true), p.tool .. ": " .. result.reason)
+          assert.is_truthy(result.reason:find(":CodriverAttachCmd", 1, true), p.tool .. ": " .. result.reason)
+        end
+      end
+      assert.is_true(denied > 0, "fixture: the parity set must hold at least one navigator deny")
+    end)
+
     it("says it is not linked and how to link it", function()
       assert.is_truthy(decision.UNLINKED_NOTE:find("not linked to the live codriver session", 1, true))
       assert.is_truthy(decision.UNLINKED_NOTE:find(":CodriverStart", 1, true))
+      assert.is_truthy(decision.UNLINKED_NOTE:find(":CodriverAttachCmd", 1, true))
     end)
 
     it("allows with no reason when no session matched (c-4)", function()
@@ -991,6 +1005,7 @@ describe("codriver.hook.decision", function()
           local result = decision.decide(p, session, CTX)
           assert.is_falsy(result.reason and result.reason:find(decision.UNLINKED_NOTE, 1, true))
           assert.is_falsy(result.reason and result.reason:find("not linked", 1, true))
+          assert.is_falsy(result.reason and result.reason:find(":CodriverAttachCmd", 1, true))
         end
       end
     end)
