@@ -1,0 +1,309 @@
+[verify]
+  phase = "external-terminal-tmux"
+  generated_at = 2026-12-03T11:42:15.487769Z
+  verdict = "partial"
+  finalized = true
+  finalized_at = 2026-12-03T11:47:59.901543Z
+  measured_commit = "42cd832ff791cda996f131ebd2d9b4dccd92c870"
+  measured_tree = "c4b0c811b5d7dfa5c2bd6d3fa23998a66f557055"
+
+[summary]
+  mutation_status = "skipped"
+  measured_on = "local"
+  mutation_score = 0.0
+  mutants_killed = 0
+  mutants_survived = 0
+  mutants_not_covered = 0
+  mutants_no_block = 0
+  mutants_test_gap = 0
+  mutants_in_scope = 0
+  unclassified_in_scope = 0
+  criteria_total = 13
+  criteria_covered = 13
+  criteria_uncovered = 0
+
+[[criterion]]
+  id = "c-1"
+  status = "covered"
+  tests = ["tests/nvim/tmux_launch_check.lua:tmux = true -> codriver-my_proj detached, owner-tagged window; tmux = { session = 'work' } lands in work, no codriver-* created", "tests/codriver/tmux_spec.lua:it('creates the session detached') (exact new-session -d argv)", "tests/codriver/tmux_provider_spec.lua:it('launches exactly one window across five opens while it lives')", "tests/codriver/tmux_provider_spec.lua:it('launches in the served project, not effective_config.cwd')"]
+  notes = "e2e proves session choice + owner tag + awkward-dir cwd; detached and served-dir-vs-cwd pinned by unit argv/fake-server tests"
+
+[[criterion]]
+  id = "c-2"
+  status = "covered"
+  tests = ["tests/nvim/tmux_launch_check.lua:POISON seed server before setup(); SSE port/ENABLE_IDE_INTEGRATION/STATE_FILE/NVIM_ADDRESS byte-equal; getpid remote-expr probe; hook decides linked (deny without UNLINKED_NOTE, no unlinked WARN)"]
+  notes = "all four keys beat a poisoned pre-existing tmux server env; connect-back proven via RPC getpid + lockfile for the port"
+
+[[criterion]]
+  id = "c-3"
+  status = "covered"
+  tests = ["tests/nvim/tmux_reuse_check.lua:Start/Send/Add/Focus/Start/:Codriver before connect -> expect_one(W); Focus makes W active; after exit one new window", "tests/codriver/tmux_provider_spec.lua:it('finds its window again after a module reload — no in-memory id is trusted')"]
+  notes = "real tmux, fake Claude never connects; one owner-tagged window with unchanged @id after every command"
+
+[[criterion]]
+  id = "c-4"
+  status = "covered"
+  tests = ["tests/nvim/attach_cmd_check.lua:cold :CodriverAttachCmd -> listening; single-line unnamed register; run under sh/bash/zsh from elsewhere over poisoned env; hook decides linked", "tests/codriver/attach_spec.lua:command/run cases (ensure_server port, served dir, register delivery)"]
+  notes = "end to end through real shells; fish leg skipped this run (not on PATH)"
+
+[[criterion]]
+  id = "c-5"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:it('names both :CodriverStart and :CodriverAttachCmd in every deny (c-5)')", "tests/nvim/unlinked_guard_check.lua:expect_unlinked_deny (real hook, incl. forced decide_unlinked raise fallback) + byte-equal mirror of scripts/codriver-hook.lua UNLINKED_NOTE", "tests/codriver/hook_notify_spec.lua:notify.unlinked WARN names both"]
+  notes = "both refusal paths (decide_unlinked, hook fallback literal) asserted through the real hook; mirror equality-checked"
+
+[[criterion]]
+  id = "c-6"
+  status = "covered"
+  tests = ["tests/nvim/tmux_wiring_check.lua:no tmux / 2.9a shim / new-window 'boom' -> start() reads the real result line: cause + :CodriverAttachCmd, listening stays true, zero terminal buffers", "tests/codriver/tmux_provider_spec.lua:is_available() true when tmux missing/too old; take_error names cause + :CodriverAttachCmd"]
+  notes = "result line read directly (no notify fallback); not-on-PATH line only asserted to contain 'tmux' — 'PATH' pinned at unit level"
+
+[[criterion]]
+  id = "c-7"
+  status = "covered"
+  tests = ["tests/nvim/health_check.lua:native/snacks/external/none 'Claude opens in' lines; tmux 3.4 session w OK with socket + attach -t =w; 3.0 OK; 2.9a ERROR naming 2.9a and 3.0; no tmux ERROR naming tmux and PATH"]
+  notes = "every branch of the criterion asserted; see FLAG on unparsed real-world version strings"
+
+[[criterion]]
+  id = "c-8"
+  status = "covered"
+  tests = ["tests/nvim/enforcement_memory_check.lua:$CLAUDE_CONFIG_DIR autoMemoryDirectory allowed via real hook; same value in project .claude settings denied + file absent; git-root keyed memory allowed from <repo>/sub, subdir slug denied", "tests/codriver/hook_memory_dir_spec.lua:precedence, ~/.claude fallback, managed wins (darwin/linux), never opens <project>/.claude"]
+  notes = "user-setting and git-root paths proven through the real hook; managed-policy rung unit-only (FLAG)"
+
+[[criterion]]
+  id = "c-9"
+  status = "covered"
+  tests = ["tests/nvim/enforcement_bash_check.lua:serving P allows make + git stash list; serving Q refuses both; plain jq allowed in Q (real hook)", "tests/codriver/hook_state_spec.lua:scoped resolution incl. /w/ab boundary, symlink, subdir, role-flip republish, plain git_subcommands everywhere"]
+  notes = "in/out of project for heads and git subcommands through the real hook; plain git subcommand everywhere unit-only"
+
+[[criterion]]
+  id = "c-10"
+  status = "covered"
+  tests = ["tests/nvim/tmux_launch_check.lua:awkward dir it's \"a\" $x ü + CODRIVER_PROBE a 'b' \"c\" $d \\ ü byte-equal (pwd -P + env)", "tests/nvim/attach_cmd_check.lua:hostile dir + value byte-equal under sh/bash/zsh", "tests/codriver/attach_spec.lua:quote() corpus round-trip, no backslash in single-quoted runs"]
+  notes = "both tmux and attach paths, all four character classes, byte-for-byte; one hostile env value per path"
+
+[[criterion]]
+  id = "c-11"
+  status = "covered"
+  tests = ["tests/nvim/tmux_wiring_check.lua:tmux unset -> empty shim log across Start/Add/Stop; user custom provider gets one open with split_side 'left'", "tests/nvim/terminal_env_check.lua:recording provider receives exactly one open", "tests/codriver/config_spec.lua:tmux unset keeps user terminal table deep-equal, function external_terminal_cmd identity", "tests/nvim/health_check.lua:external with external_terminal_cmd reported OK (reads vendored config)"]
+  notes = "the phase's breakage surface (tmux provider injected when unset, user terminal settings overwritten) is caught; no headless check opens a real native pane"
+
+[[criterion]]
+  id = "c-12"
+  status = "covered"
+  tests = ["tests/nvim/tmux_multi_instance_check.lua:A + child B on 'shared' -> 2 windows, distinct tokens; repeat start stays 2; A focus activates A only; A stop leaves B; B exit kills only B", "tests/codriver/tmux_provider_spec.lua:foreign owner token (same name, recycled @id) never selected/killed", "tests/codriver/tmux_spec.lua:exact-token owner match"]
+  notes = "two real Neovims on one tmux session; reuse, focus and close all keyed on owner token"
+
+[[criterion]]
+  id = "c-13"
+  status = "covered"
+  tests = ["tests/codriver/hook_prompt_context_spec.lua:build(unlinked) contains both commands; linked navigator/driver contain neither UNLINKED_NOTE nor :CodriverAttachCmd", "tests/nvim/prompt_hook_check.lua:real prompt hook unlinked context carries UNLINKED_NOTE"]
+  notes = "unit asserts both directions; real hook carries the note whose text is pinned by hook_decision_spec"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped README.md: no mutation adapter for .md"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/attach.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/config.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/health.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/decision.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/live.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/memory_dir.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/notify.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/prompt_context.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/state.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/init.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/session.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/tmux.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/tmux_provider.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped mise.lock: no mutation adapter for .lock"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped mise.toml: no mutation adapter for .toml"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped scripts/codriver-hook.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/attach_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/config_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_decision_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_memory_dir_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_notify_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_prompt_context_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_state_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/readme_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/session_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/tmux_provider_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/tmux_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/attach_cmd_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/enforcement_bash_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/enforcement_memory_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/harness.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/harness_selfcheck_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/health_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/navigator_parity_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/terminal_env_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/tmux_launch_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/tmux_multi_instance_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/tmux_reuse_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/tmux_wiring_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/unlinked_guard_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "FLAG"
+  text = "c-7: tmux.parse_version (lua/codriver/tmux.lua:83) accepts only `tmux X.Y[a-z]` and `tmux next-X.Y`; real outputs like OpenBSD base `tmux openbsd-7.x` or release candidates `tmux 3.5-rc` are `unparsed`, so checkhealth reports ERROR and :CodriverStart refuses on a usable tmux (t-2 review FLAG, still open)"
+
+[[finding]]
+  severity = "FLAG"
+  text = "c-8: managed-policy autoMemoryDirectory precedence is tested only in hook_memory_dir_spec with fake deps; the live wiring (live.lua uname.sysname platform mapping + real managed-settings read) is never exercised — enforcement_memory_check aborts if managed settings exist"
+
+[[finding]]
+  severity = "NOTE"
+  text = "mutation skipped: no mutation adapter for .lua — verdict rests on criterion coverage; full suite observed green at verify time (busted 635/0/0, test-nvim all checks passed)"
+
+[[finding]]
+  severity = "NOTE"
+  text = "attach_cmd_check fish leg skipped this run: fish not on PATH"
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-1: e2e #{session_attached} == 0 is near-vacuous headless; detached creation is pinned by tmux_spec's exact `new-session -d` argv; new-window (vs reusing the first window) and served-dir cwd are pinned only by fake-server unit tests"
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-2: the fake Claude never opens the SSE connection; connect-back is shown via the getpid RPC probe and the port's lockfile"
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-3: tmux_reuse_check has no positive proof :CodriverSend reached the provider — a silent early exit in the vendored send path would still pass (and still satisfies 'no second Claude')"
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-6: the not-on-PATH :CodriverStart line is asserted only to contain 'tmux'; 'PATH' is pinned at unit level (tmux_provider_spec take_error)"
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-11: no headless check opens a real native/auto pane with tmux unset; external_terminal_cmd is shown reaching the vendored config (health OK) but not launching"
+
+[[finding]]
+  severity = "NOTE"
+  text = "window_lifetime: session.stop returns already_stopped before killing an owned tmux window when the server is already gone (lua/codriver/session.lua:299-301); reachability not established (t-11 review FLAG)"
+
+[[finding]]
+  severity = "NOTE"
+  text = "attach quote() treats `=` as safe, so a word starting with `=` would be zsh EQUALS-expanded; no current caller emits one (t-3 review FLAG)"
