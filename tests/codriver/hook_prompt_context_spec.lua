@@ -238,6 +238,42 @@ describe("codriver.hook.prompt_context", function()
       assert.is_true(seen["dross task show"])
     end)
 
+    ---Spans of the shell lines that present a command as a test command.
+    local function test_lines(built)
+      local out = {}
+      for _, line in ipairs(section(built, prompt_context.SHELL_HEADING)) do
+        if line:find("the configured test command", 1, true) then
+          extend(out, spans_in(line))
+        end
+      end
+      return out
+    end
+
+    it("lists the project's test commands and never the ones scoped elsewhere (c-5)", function()
+      local scoped = navigator({
+        test_commands = { "make check-scoped" },
+        test_commands_elsewhere = { "just elsewhere-only" },
+      })
+      local built = prompt_context.build(linked(scoped))
+      assert.are.same({ TEST_COMMAND, "make check-scoped" }, test_lines(built))
+      assert.is_nil(built:find("just elsewhere-only", 1, true))
+      assert.is_nil(built:find("elsewhere-only", 1, true))
+    end)
+
+    it("lists a test command once when test_command is also among test_commands", function()
+      local scoped = navigator({ test_commands = { TEST_COMMAND, "make check-scoped" } })
+      assert.are.same({ TEST_COMMAND, "make check-scoped" }, test_lines(prompt_context.build(linked(scoped))))
+    end)
+
+    it("renders no test-command line with no test_command and empty test_commands", function()
+      local scoped = navigator({ test_commands = {} })
+      scoped.test_command = nil
+      local built = prompt_context.build(linked(scoped))
+      assert.are.same({}, test_lines(built))
+      assert.is_nil(built:find("the configured test command", 1, true))
+      assert.is_true(#commands(built) > 0)
+    end)
+
     it("never presents a refused command as runnable", function()
       local listed = commands(text)
       for _, forbidden in ipairs({ "git", "dross execute", "dross gate", "dross task status", "dross task", "dross" }) do

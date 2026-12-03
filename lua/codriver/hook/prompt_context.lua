@@ -157,7 +157,16 @@ local function shell_lines(sessions, allows)
       if type(session.test_command) == "string" then
         test_commands[session.test_command] = true
       end
-      for _, command in ipairs(bash.runnable_examples(session.test_command, session.bash_allow)) do
+      -- Only the commands runnable in this project; test_commands_elsewhere is
+      -- deliberately never read here, so a command scoped away is not listed (c-5).
+      if type(session.test_commands) == "table" then
+        for _, command in ipairs(session.test_commands) do
+          if type(command) == "string" then
+            test_commands[command] = true
+          end
+        end
+      end
+      for _, command in ipairs(bash.runnable_examples(session.test_command, session.bash_allow, session.test_commands)) do
         if not seen[command] then
           seen[command] = true
           table.insert(candidates, command)
