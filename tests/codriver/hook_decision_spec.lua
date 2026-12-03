@@ -694,6 +694,138 @@ describe("codriver.hook.decision", function()
     end)
   end)
 
+  -- The test-commands file allowlists test commands, so a navigator able to
+  -- write it could grant itself any command (c-7). It is refused ahead of every
+  -- writable root, resolved as the target is, and compared case-insensitively.
+  describe("the test-commands file", function()
+    local corpus = require("tests.codriver.fixtures.write_corpus")
+    local WRITE_TOOLS = { "Write", "Edit", "MultiEdit", "NotebookEdit" }
+    local CFG = "/home/u/.config/codriver"
+    local FILE = CFG .. "/test_commands.lua"
+
+    ---A navigator session whose write_allow covers CFG (and the corpus's notes).
+    local function session(overrides)
+      local s = { live = true, role = "navigator", write_allow = { "notes", CFG }, test_commands_file = FILE }
+      for k, v in pairs(overrides or {}) do
+        s[k] = v
+      end
+      return s
+    end
+
+    ---The corpus ctx over a fake filesystem: `links` maps a path to its
+    ---realpath answer; every other path does not exist.
+    local function ctx_with(links)
+      local ctx = corpus.ctx()
+      ctx.realpath = function(p)
+        return links[p]
+      end
+      return ctx
+    end
+
+    local function write(tool, path, s, ctx)
+      local field = tool == "NotebookEdit" and "notebook_path" or "file_path"
+      return decision.decide({ tool = tool, tool_input = { [field] = path } }, s or session(), ctx or ctx_with({}))
+    end
+
+    local function assert_names_file(result, what)
+      assert.are.equal("deny", result.permission, what)
+      assert.is_truthy(result.reason:find(FILE, 1, true), what .. ": " .. tostring(result.reason))
+      assert.is_truthy(result.reason:find("test-commands file", 1, true), what .. ": " .. tostring(result.reason))
+    end
+
+    it("denies Write and Edit to the file under a covering write_allow, while a sibling allows (c-7)", function()
+      local ctx = ctx_with({ [CFG] = CFG, [FILE] = FILE, ["/home/u/.config"] = "/home/u/.config" })
+      for _, tool in ipairs(WRITE_TOOLS) do
+        assert_names_file(write(tool, FILE, nil, ctx), tool)
+        assert.are.equal("allow", write(tool, CFG .. "/other.lua", nil, ctx).permission, tool .. " other.lua")
+      end
+    end)
+
+    it("holds when the file does not exist yet", function()
+      for _, tool in ipairs(WRITE_TOOLS) do
+        assert_names_file(write(tool, FILE), tool)
+      end
+      assert.are.equal("allow", write("Write", CFG .. "/other.lua").permission)
+    end)
+
+    it("holds for a symlink that resolves to the file", function()
+      local link = corpus.ROOT .. "/notes/tc.lua"
+      local ctx = ctx_with({ [link] = FILE })
+      assert_names_file(write("Write", link, nil, ctx), "absolute link")
+      assert_names_file(write("Edit", "notes/tc.lua", nil, ctx), "relative link")
+      assert.are.equal("allow", write("Write", "notes/todo.md", nil, ctx).permission)
+    end)
+
+    it("holds when the file, or a directory above it, is itself a symlink", function()
+      local real_file = ctx_with({ [FILE] = "/dotfiles/tc.lua" })
+      local s = session({ write_allow = { "/dotfiles", CFG } })
+      assert_names_file(write("Write", FILE, s, real_file), "the link itself")
+      assert_names_file(write("Write", "/dotfiles/tc.lua", s, real_file), "the link's destination")
+      assert.are.equal("allow", write("Write", "/dotfiles/other.lua", s, real_file).permission)
+
+      local real_dir = ctx_with({ ["/home/u/.config"] = "/dotfiles/config" })
+      s = session({ write_allow = { "/dotfiles" } })
+      assert_names_file(write("Write", "/dotfiles/config/codriver/test_commands.lua", s, real_dir), "through the dir")
+      assert.are.equal("allow", write("Write", "/dotfiles/config/codriver/other.lua", s, real_dir).permission)
+    end)
+
+    it("denies another case of the file name or its directory while the file is absent (c-7)", function()
+      -- write_allow "/" covers every absolute path, so only the guard can deny.
+      local s = session({ write_allow = { "/" } })
+      for _, path in ipairs({
+        CFG .. "/TEST_COMMANDS.lua",
+        CFG .. "/Test_Commands.LUA",
+        "/home/u/.config/CODRIVER/test_commands.lua",
+        "/HOME/U/.CONFIG/codriver/test_commands.lua",
+      }) do
+        assert_names_file(write("Write", path, s), path)
+      end
+      assert.are.equal("allow", write("Write", CFG .. "/TEST_COMMANDS.lua.bak", s).permission)
+      assert.are.equal("allow", write("Write", "/home/u/.config/CODRIVER/other.lua", s).permission)
+    end)
+
+    it("refuses every write when the file is a dangling link, naming it", function()
+      local ctx = ctx_with({ [FILE] = false })
+      assert_names_file(write("Write", CFG .. "/other.lua", nil, ctx), "dangling file")
+      assert_names_file(write("Write", "notes/todo.md", nil, ctx), "dangling file, unrelated target")
+    end)
+
+    it("leaves every write decision unchanged when the session has no test_commands_file", function()
+      for _, absent in ipairs({ false, "" }) do
+        local s = corpus.session()
+        s.test_commands_file = absent or nil
+        for _, entry in ipairs(corpus.paths) do
+          local path, allow, why = entry[1], entry[2], entry[3]
+          for _, tool in ipairs(WRITE_TOOLS) do
+            assert.are.equal(
+              allow and "allow" or "deny",
+              write(tool, path, s, corpus.ctx()).permission,
+              ("%s %s (%s), test_commands_file %q"):format(tool, path, why, tostring(absent or nil))
+            )
+          end
+        end
+        -- Without the guard, a covering write_allow reaches the file as any other.
+        local unguarded = session()
+        unguarded.test_commands_file = absent or nil
+        assert.are.equal("allow", write("Write", FILE, unguarded).permission)
+      end
+    end)
+
+    it("leaves driver mode unchanged", function()
+      assert.are.equal("allow", write("Write", FILE, session({ role = "driver" })).permission)
+    end)
+
+    it("is refused to an unlinked Claude held to a session carrying the file", function()
+      local result = decision.decide_unlinked(
+        { tool = "Write", tool_input = { file_path = FILE } },
+        { session() },
+        ctx_with({})
+      )
+      assert_names_file(result, "unlinked")
+      assert.is_truthy(result.reason:find(decision.UNLINKED_NOTE, 1, true))
+    end)
+  end)
+
   describe("memory_dir", function()
     it("is memory/ beside the transcript, byte-for-byte, for any characters in the parent (c-8)", function()
       for _, parent in ipairs({
