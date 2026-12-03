@@ -1,3 +1,5 @@
+local test_commands = require("codriver.test_commands")
+
 local M = {}
 
 local SCHEMA = 1
@@ -5,7 +7,35 @@ M.SCHEMA = SCHEMA
 
 -- The fields a caller hands publish(). `schema`, `pid` and `project_dir` are
 -- this module's to write, never the caller's.
-local FIELDS = { "role", "test_command", "bash_allow", "write_allow", "review_on_save", "address" }
+--
+-- test_command is opts.test_command, unchanged. test_commands lists every test
+-- command runnable in the serving project, test_commands_elsewhere the scoped
+-- ones pinned only to other projects (so a refusal can say so), and
+-- test_commands_file the resolved path they were loaded from.
+local FIELDS = {
+  "role",
+  "test_command",
+  "test_commands",
+  "test_commands_elsewhere",
+  "test_commands_file",
+  "bash_allow",
+  "write_allow",
+  "review_on_save",
+  "address",
+}
+
+-- The fields read() turns from JSON null (vim.NIL, which is truthy) into nil.
+local NULLABLE = {
+  "test_command",
+  "test_commands",
+  "test_commands_elsewhere",
+  "test_commands_file",
+  "bash_allow",
+  "write_allow",
+  "review_on_save",
+  "address",
+  "project_dir",
+}
 
 -- The project directory the running :CodriverStart session armed, or nil while
 -- no session is serving. Module state rather than a publish() argument so every
@@ -17,6 +47,38 @@ local serving = nil
 -- full. Deliberately kept across clear(): a session restarted after :CodriverStop
 -- republishes the in-memory role rather than waiting for the next role change.
 local last = nil
+
+-- The test-commands file's loaded entries and the path they came from, once
+-- set_test_commands() has been told. While nil, publish() passes a caller's
+-- own test_commands fields through untouched.
+local scoped = nil
+
+---The record's test-command fields, resolved against the project dir being
+---served at the moment of writing (nil before :CodriverStart, so every scoped
+---entry is elsewhere). Resolved here rather than frozen into `last`: the
+---set_serving() republish on start must see the project it is about to serve.
+---@param record table
+---@return string[]|nil here
+---@return string[]|nil elsewhere
+---@return string|nil file
+local function test_command_fields(record)
+  if not scoped then
+    return record.test_commands, record.test_commands_elsewhere, record.test_commands_file
+  end
+  local resolved = test_commands.resolve(scoped.entries, serving, {
+    -- Fails closed: with no fs_realpath to ask (busted's vim stub) nothing
+    -- resolves, so every scoped entry is elsewhere and plain ones still apply.
+    realpath = function(p)
+      local uv = vim.uv
+      if not (uv and uv.fs_realpath) then
+        return nil
+      end
+      return uv.fs_realpath(p)
+    end,
+    home = os.getenv("HOME"),
+  })
+  return resolved.here, resolved.elsewhere, scoped.file
+end
 
 ---The directory every codriver Neovim publishes its record into, and the one
 ---the hook scans. Built from $XDG_STATE_HOME (or ~/.local/state) rather than
@@ -47,12 +109,16 @@ local function write(record)
   vim.fn.mkdir(vim.fn.fnamemodify(target, ":h"), "p", tonumber("700", 8))
 
   local tmp = target .. ".tmp"
+  local here, elsewhere, file = test_command_fields(record)
   vim.fn.writefile({
     vim.json.encode({
       schema = SCHEMA,
       pid = vim.uv.os_getpid(),
       role = record.role,
       test_command = record.test_command,
+      test_commands = here,
+      test_commands_elsewhere = elsewhere,
+      test_commands_file = file,
       bash_allow = record.bash_allow,
       write_allow = record.write_allow,
       review_on_save = record.review_on_save,
@@ -84,6 +150,26 @@ function M.set_serving(dir)
   end
 end
 
+---Hand over the test-commands file's loaded entries (codriver.test_commands
+---load() output, opts.test_command merged in) and the path they came from.
+---Every write from here on resolves them against the project being served,
+---and the last record is republished now so a reload takes effect at once.
+---@param entries table[]
+---@param file string|nil
+function M.set_test_commands(entries, file)
+  scoped = { entries = entries or {}, file = file }
+  if last then
+    write(last)
+  end
+end
+
+---The project directory set_serving() last armed, or nil while no session is
+---serving.
+---@return string|nil
+function M.serving()
+  return serving
+end
+
 function M.read(path)
   if vim.fn.filereadable(path) ~= 1 then
     return nil, "missing"
@@ -94,7 +180,7 @@ function M.read(path)
     return nil, "corrupt"
   end
 
-  for _, field in ipairs({ "test_command", "bash_allow", "write_allow", "review_on_save", "address", "project_dir" }) do
+  for _, field in ipairs(NULLABLE) do
     if decoded[field] == vim.NIL then
       decoded[field] = nil
     end
@@ -178,6 +264,9 @@ function M.probe(env, deps)
     live = true,
     role = record.role,
     test_command = record.test_command,
+    test_commands = record.test_commands,
+    test_commands_elsewhere = record.test_commands_elsewhere,
+    test_commands_file = record.test_commands_file,
     bash_allow = record.bash_allow,
     write_allow = record.write_allow,
     review_on_save = record.review_on_save,

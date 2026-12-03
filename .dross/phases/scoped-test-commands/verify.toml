@@ -1,0 +1,193 @@
+[verify]
+  phase = "scoped-test-commands"
+  generated_at = 2026-12-03T08:30:43.070368Z
+  verdict = "pass"
+  finalized = true
+  finalized_at = 2026-12-03T08:31:58.513286Z
+  measured_commit = "c02e59ce240b42a9f1610e1809173a621f7b3afa"
+  measured_tree = "d5e690fae106072c8fb46501581dee6ee62a0f80"
+
+[summary]
+  mutation_status = "skipped"
+  measured_on = "local"
+  mutation_score = 0.0
+  mutants_killed = 0
+  mutants_survived = 0
+  mutants_not_covered = 0
+  mutants_no_block = 0
+  mutants_test_gap = 0
+  mutants_in_scope = 0
+  unclassified_in_scope = 0
+  criteria_total = 11
+  criteria_covered = 11
+  criteria_uncovered = 0
+
+[[criterion]]
+  id = "c-1"
+  status = "covered"
+  tests = ["tests/codriver/test_commands_spec.lua:it('matches the project and anything inside it, on a segment boundary (c-1, c-4)')", "tests/nvim/enforcement_scoped_test_commands_check.lua:expect_allowed/expect_refused(SCOPED) serving its project vs a different project"]
+  notes = "resolve() puts the command in here for FOO and FOO/sub, elsewhere for FOO-bar; headless hook allows it serving its project and refuses it in another"
+
+[[criterion]]
+  id = "c-2"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:it('allows test_command and every test_commands entry; a chain on one still denies (c-2)')", "tests/codriver/hook_bash_spec.lua:it('allows test_command and every test_commands entry, each matched whole and trimmed (c-2)')", "tests/nvim/enforcement_scoped_test_commands_check.lua:expect_allowed(PLAIN/TEST_COMMAND) before start, serving, and in another project"]
+  notes = "plain entry and opts.test_command allowed with no project, in its project and elsewhere through the real hook"
+
+[[criterion]]
+  id = "c-3"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:it('denies a command only in test_commands_elsewhere, saying it is scoped to other projects (c-3)')", "tests/nvim/enforcement_scoped_test_commands_check.lua:expect_refused(SCOPED, ..., true)"]
+  notes = "asserts the scoped wording and the absence of 'not on the read-only shell allowlist'"
+
+[[criterion]]
+  id = "c-4"
+  status = "covered"
+  tests = ["tests/codriver/test_commands_spec.lua:it('matches the project and anything inside it, on a segment boundary (c-1, c-4)')", "tests/codriver/test_commands_spec.lua:it('resolves symlinks on both sides (c-4)')", "tests/codriver/test_commands_spec.lua:it('expands bare ~ to home, and never matches ~ when there is no home')"]
+  notes = "foo vs foo-bar boundary, symlink on either side, ~ expansion all asserted; a raw prefix or unresolved compare fails"
+
+[[criterion]]
+  id = "c-5"
+  status = "covered"
+  tests = ["tests/codriver/hook_prompt_context_spec.lua:it('lists the project\\'s test commands and never the ones scoped elsewhere (c-5)')", "tests/codriver/hook_bash_spec.lua:it('runnable_examples(): lists every test_commands entry once and never an elsewhere one')"]
+  notes = "prompt text includes here commands and excludes elsewhere ones"
+
+[[criterion]]
+  id = "c-6"
+  status = "covered"
+  tests = ["tests/codriver/test_commands_spec.lua:assert_malformed cases (syntax, os/require/vim, string methods, bytecode, non-table, non-string command, infinite loop) and it('returns no entries and no error for a missing file (c-6)')", "tests/codriver/init_spec.lua:it('survives a syntax error: one ERROR naming the file, a published record, opts.test_command alone')", "tests/codriver/init_spec.lua:it('says nothing about a missing file and keeps opts.test_command')"]
+  notes = "load() errors name file + problem fragment; setup() notifies that error once at ERROR and stays silent for a missing file"
+
+[[criterion]]
+  id = "c-7"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:it('denies Write and Edit to the file under a covering write_allow, while a sibling allows (c-7)')", "tests/codriver/hook_decision_spec.lua:it('denies another case of the file name or its directory while the file is absent (c-7)')", "tests/nvim/enforcement_write_check.lua:section 7 (real hook, write_allow covering the dir, file absent and present)"]
+  notes = "sibling under the same write_allow is allowed, so only the guard denies; symlink and case variants covered"
+
+[[criterion]]
+  id = "c-8"
+  status = "covered"
+  tests = ["tests/nvim/health_check.lua:test-commands section (file path, plain 'every project', scoped 'does not apply here', serving A with cwd B, reload, malformed)"]
+  notes = "asserts path, each entry, applies/does-not-apply against serving() not cwd"
+
+[[criterion]]
+  id = "c-9"
+  status = "covered"
+  tests = ["tests/codriver/test_commands_spec.lua:it('rejects `projects = {}` naming the entry, never allowing it everywhere (c-9)')", "tests/codriver/init_spec.lua:it('keeps no entries from a file whose later entry is malformed')"]
+  notes = "projects={} is a load error naming entry 2; setup keeps none of the file's entries"
+
+[[criterion]]
+  id = "c-10"
+  status = "covered"
+  tests = ["tests/codriver/hook_unlinked_spec.lua:it('carries the record\\'s scoped test commands onto the session, as a linked probe() does (c-10)')", "tests/codriver/hook_decision_spec.lua:it('honours the matched session\\'s test_commands and test_commands_elsewhere (c-10)')", "tests/codriver/test_commands_spec.lua:it('puts every scoped command elsewhere and keeps plain ones here with no project dir (c-10)')", "tests/nvim/enforcement_scoped_test_commands_check.lua:expect_refused(SCOPED, 'before :CodriverStart', true)"]
+  notes = "unlinked path gets the same lists and verdicts; no project dir refuses scoped entries"
+
+[[criterion]]
+  id = "c-11"
+  status = "covered"
+  tests = ["tests/codriver/test_commands_spec.lua:it('allows a command when any entry permits it, in either order (c-11)')"]
+  notes = "plain+scoped-away and scoped-A+scoped-B, both orders, all land in here"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped ARCHITECTURE.md: no mutation adapter for .md"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped README.md: no mutation adapter for .md"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/config.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/health.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/bash.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/decision.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/prompt_context.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/state.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/unlinked.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/init.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/session.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/test_commands.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/config_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_bash_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_decision_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_prompt_context_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_state_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_unlinked_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/init_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/readme_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/test_commands_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/enforcement_scoped_test_commands_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/enforcement_write_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/health_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/hook_state_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "mutation skipped: no mutation adapter for .lua or .md, every in-scope file was unmeasured; verdict rests on criterion coverage (full suite observed green via dross test, exit 0)"

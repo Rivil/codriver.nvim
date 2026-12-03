@@ -21,6 +21,7 @@
 local M = {}
 
 local bash = require("codriver.hook.bash")
+local test_commands = require("codriver.test_commands")
 
 local health = vim.health
 local start = health.start
@@ -122,6 +123,65 @@ local function check_write_allowlist(write_allow)
   info("Write allowlist: " .. table.concat(write_allow or {}, ", "))
 end
 
+---The project the test commands are judged against: the one the running
+---session serves, else the cwd — what a session started here would serve.
+---@return string dir
+---@return string source
+local function current_project()
+  local serving = require("codriver.hook.state").serving()
+  if serving then
+    return serving, "the running session's project"
+  end
+  return vim.fn.getcwd(), "the cwd, no session running"
+end
+
+---The test-commands file and every entry loaded from it (c-8): its path, or
+---that it is missing or failed to load, then each entry with its projects and
+---whether it applies in the current project. Read from codriver.config, which
+---setup() and every :CodriverStart reload, so an edit shows here once
+---:CodriverStart has picked it up — the same moment enforcement does.
+---@param cfg table|nil the resolved codriver config
+local function check_test_commands(cfg)
+  cfg = cfg or {}
+  local path = cfg.test_commands_file
+  if type(path) ~= "string" then
+    warn("Test commands file: none — neither $XDG_CONFIG_HOME nor $HOME gives a place for it")
+  elseif cfg.test_commands_error then
+    error_("Test commands file failed to load, none of its entries apply: " .. cfg.test_commands_error, {
+      "Fix " .. path .. ", then run :CodriverStart to reload it",
+    })
+  elseif vim.uv.fs_stat(path) then
+    ok("Test commands file: " .. path)
+  else
+    info("Test commands file: " .. path .. " (not found — no entries from it)")
+  end
+
+  local dir, source = current_project()
+  info(("Test commands judged against %s (%s)"):format(dir, source))
+
+  local deps = {
+    realpath = function(p)
+      return vim.uv.fs_realpath(p)
+    end,
+    home = os.getenv("HOME"),
+  }
+  for _, entry in ipairs(cfg.test_commands or {}) do
+    if type(entry) == "string" then
+      local origin = entry == cfg.test_command and " (opts.test_command)" or ""
+      info(("Test command `%s`%s: every project — applies here"):format(entry, origin))
+    elseif type(entry) == "table" then
+      local here = #test_commands.resolve({ entry }, dir, deps).here > 0
+      info(
+        ("Test command `%s`: projects %s — %s"):format(
+          entry.command,
+          table.concat(entry.projects or {}, ", "),
+          here and "applies here" or "does not apply here"
+        )
+      )
+    end
+  end
+end
+
 ---The three things that can independently be false about a session.
 ---@param snapshot CodriverStatusSnapshot|table
 local function check_session(snapshot)
@@ -191,6 +251,7 @@ function M.check()
   check_terminal_provider(config)
   check_bash_allowlist(codriver.config and codriver.config.bash_allow)
   check_write_allowlist(codriver.config and codriver.config.write_allow)
+  check_test_commands(codriver.config)
 
   check_session(require("codriver.session").snapshot())
 end

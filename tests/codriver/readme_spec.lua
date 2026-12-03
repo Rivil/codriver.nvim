@@ -109,3 +109,28 @@ describe("README navigator writes and prompt context", function()
     assert.is_nil(flat:find("can read and advise but not write", 1, true), "stale: can read and advise but not write")
   end)
 end)
+
+describe("README test_commands.lua", function()
+  -- Same flattening as above: comment markers stripped, whitespace collapsed.
+  local readme = read_readme()
+  local flat = readme:gsub("\n%s*%-%-", " "):gsub("%s+", " "):lower()
+
+  it("documents the file, its scoped entry shape and plain strings applying everywhere", function()
+    assert.is_truthy(readme:find("test_commands.lua", 1, true), "README must name test_commands.lua")
+    assert.is_truthy(readme:find("projects = {", 1, true), "README must show the scoped entry's projects shape")
+    assert.is_truthy(
+      flat:find("plain string applies in every project", 1, true),
+      "README must state a plain-string entry applies in every project"
+    )
+  end)
+
+  it("documents the override, segment-boundary scoping, data-only loading and reload", function()
+    assert.is_truthy(readme:find("test_commands_file", 1, true), "README must name the test_commands_file override")
+    assert.is_truthy(flat:find("segment boundary", 1, true), "README must state projects match on a segment boundary")
+    assert.is_truthy(flat:find("data only", 1, true), "README must state the file is loaded data-only")
+    assert.is_truthy(
+      flat:find("again at every `:codriverstart`", 1, true),
+      "README must state the file is re-read at every :CodriverStart"
+    )
+  end)
+end)

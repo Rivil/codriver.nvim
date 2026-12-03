@@ -40,6 +40,15 @@ local function encode(record)
   if record.test_command then
     table.insert(parts, ('"test_command":%s'):format(encode_string(record.test_command)))
   end
+  if record.test_commands then
+    table.insert(parts, ('"test_commands":%s'):format(encode_string_array(record.test_commands)))
+  end
+  if record.test_commands_elsewhere then
+    table.insert(parts, ('"test_commands_elsewhere":%s'):format(encode_string_array(record.test_commands_elsewhere)))
+  end
+  if record.test_commands_file then
+    table.insert(parts, ('"test_commands_file":%s'):format(encode_string(record.test_commands_file)))
+  end
   if record.bash_allow then
     local inner = {}
     if record.bash_allow.heads then
@@ -79,6 +88,13 @@ local function decode(text)
   record.pid = tonumber(text:match('"pid":(%d+)'))
   record.role = text:match('"role":"([^"]*)"')
   record.test_command = text:match('"test_command":"([^"]*)"')
+  record.test_commands_file = text:match('"test_commands_file":"([^"]*)"')
+  for _, field in ipairs({ "test_commands", "test_commands_elsewhere" }) do
+    local block = text:match('"' .. field .. '":(%[[^%]]*%])')
+    if block then
+      record[field] = decode_string_array(block)
+    end
+  end
   record.address = text:match('"address":"([^"]*)"')
   record.project_dir = text:match('"project_dir":"([^"]*)"')
 
@@ -352,6 +368,103 @@ describe("codriver.hook.state", function()
 
       assert.is_nil(state.read(state.path()).project_dir)
       assert.are.equal("navigator", state.read(state.path()).role)
+    end)
+  end)
+
+  describe("scoped test commands (c-10)", function()
+    it("publish() then probe() returns test_commands, test_commands_elsewhere and test_commands_file", function()
+      state.publish({
+        role = "navigator",
+        test_commands = { "a" },
+        test_commands_elsewhere = { "b" },
+        test_commands_file = "/x",
+      })
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() })
+
+      assert.is_true(live.live)
+      assert.are.same({ "a" }, live.test_commands)
+      assert.are.same({ "b" }, live.test_commands_elsewhere)
+      assert.are.equal("/x", live.test_commands_file)
+    end)
+
+    it("keeps them beside test_command, which still round-trips unchanged", function()
+      state.publish({
+        role = "navigator",
+        test_command = "mise run test",
+        test_commands = { "a" },
+        test_commands_elsewhere = { "b" },
+        test_commands_file = "/x",
+      })
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() })
+
+      assert.are.equal("mise run test", live.test_command)
+      assert.are.same({ "a" }, live.test_commands)
+    end)
+
+    it("set_serving() republishes them with the rest of the last record", function()
+      state.publish({
+        role = "navigator",
+        test_commands = { "a" },
+        test_commands_elsewhere = { "b" },
+        test_commands_file = "/x",
+      })
+
+      state.set_serving("/code/app")
+
+      local record = state.read(state.path())
+      assert.are.same({ "a" }, record.test_commands)
+      assert.are.same({ "b" }, record.test_commands_elsewhere)
+      assert.are.equal("/x", record.test_commands_file)
+      assert.are.equal("/code/app", record.project_dir)
+    end)
+
+    it("reads a record carrying them as JSON null back with them nil, through read() and probe()", function()
+      local null = setmetatable({}, { __name = "vim.NIL" })
+      _G.vim.NIL = null
+      _G.vim.json.decode = function()
+        return {
+          schema = 1,
+          pid = PID,
+          role = "navigator",
+          test_commands = null,
+          test_commands_elsewhere = null,
+          test_commands_file = null,
+        }
+      end
+      files[state.path()] = "{}"
+
+      local record = state.read(state.path())
+      assert.is_nil(record.test_commands)
+      assert.is_nil(record.test_commands_elsewhere)
+      assert.is_nil(record.test_commands_file)
+
+      local live = state.probe({ CODRIVER_STATE_FILE = state.path() })
+      assert.is_true(live.live)
+      assert.is_nil(live.test_commands)
+      assert.is_nil(live.test_commands_elsewhere)
+      assert.is_nil(live.test_commands_file)
+    end)
+  end)
+
+  describe("serving()", function()
+    it("is nil before any set_serving()", function()
+      assert.is_nil(state.serving())
+    end)
+
+    it("returns the dir after set_serving(dir) and nil after clear()", function()
+      state.set_serving("/code/app")
+      assert.are.equal("/code/app", state.serving())
+
+      state.clear()
+      assert.is_nil(state.serving())
+    end)
+
+    it("returns nil after set_serving(nil)", function()
+      state.set_serving("/code/app")
+      state.set_serving(nil)
+      assert.is_nil(state.serving())
     end)
   end)
 

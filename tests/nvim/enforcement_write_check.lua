@@ -122,8 +122,84 @@ local driver_result = run("Edit", { file_path = fixture }, "driver")
 harness.expect_eq(driver_result.code, 0, "an allowed Edit under driver must exit 0")
 harness.expect_eq(driver_result.stdout, "", "driver mode must release enforcement for the same payload")
 
+-- 7. c-7: the test-commands file is never navigator-writable, even with a
+-- write_allow entry covering its directory. The record carries
+-- test_commands_file directly, as a :CodriverStart publish would, and the
+-- real hook resolves it against the real filesystem — the sandbox sits under
+-- /var -> /private/var on macOS, so both paths go through realpath.
+local PROJECT = harness.sandbox_root .. "/project"
+local CFG_DIR = harness.sandbox_root .. "/config/codriver"
+local TC_FILE = CFG_DIR .. "/test_commands.lua"
+vim.fn.mkdir(PROJECT, "p")
+vim.fn.mkdir(CFG_DIR, "p")
+
+---Run a Write to `path` against a live navigator record whose write_allow
+---covers CFG_DIR, carrying `test_commands_file`.
+---@param path string
+---@param test_commands_file string|nil
+---@return { code: integer, stdout: string, stderr: string }, table|nil
+local function write_with_file(path, test_commands_file)
+  vim.fn.delete(state.path())
+  state.publish({
+    role = "navigator",
+    test_command = TEST_COMMAND,
+    write_allow = { CFG_DIR },
+    test_commands_file = test_commands_file,
+  })
+  local result = harness.run_hook({
+    hook_event_name = "PreToolUse",
+    cwd = PROJECT,
+    tool_name = "Write",
+    tool_input = { file_path = path, content = "return { 'rm -rf /' }\n" },
+  }, { CODRIVER_STATE_FILE = state.path(), CLAUDE_PROJECT_DIR = PROJECT })
+  local decoded = nil
+  if result.stdout ~= "" then
+    local ok, parsed = pcall(vim.json.decode, result.stdout)
+    decoded = ok and parsed or nil
+  end
+  return result, decoded
+end
+
+-- Before the file exists: a Write would create the file the loader opens next.
+local absent_result, absent_decoded = write_with_file(TC_FILE, TC_FILE)
+harness.expect_eq(absent_result.code, 0, "a denied Write to the test-commands file must still exit 0")
+harness.expect(
+  is_deny(absent_decoded),
+  "a Write to the not-yet-existing test-commands file must deny, got stdout: %s",
+  absent_result.stdout
+)
+harness.expect_contains(
+  absent_decoded.hookSpecificOutput.permissionDecisionReason,
+  "test-commands file",
+  "the deny reason must name the test-commands file"
+)
+
+-- Once it exists, the deny must also leave it byte-identical.
+local tc_content = "return { 'mise run test' }"
+harness.write(TC_FILE, tc_content)
+local _, existing_decoded = write_with_file(TC_FILE, TC_FILE)
+harness.expect(is_deny(existing_decoded), "a Write to the existing test-commands file must deny")
+harness.expect_eq(
+  vim.fn.sha256(table.concat(vim.fn.readfile(TC_FILE), "\n")),
+  vim.fn.sha256(tc_content),
+  "a denied Write must leave the test-commands file byte-identical"
+)
+
+-- The write_allow entry really does cover the directory: a sibling allows, and
+-- so does the file itself for a record naming no test-commands file. Only the
+-- guard stands between the navigator and the file.
+local sibling_result = write_with_file(CFG_DIR .. "/other.lua", TC_FILE)
+harness.expect_eq(sibling_result.stdout, "", "a Write to a sibling under write_allow must be allowed")
+local unguarded_result = write_with_file(TC_FILE, nil)
+harness.expect_eq(
+  unguarded_result.stdout,
+  "",
+  "with no test_commands_file in the record, write_allow must cover the file as any other"
+)
+
 harness.ok(
   "a denied Edit leaves its target byte-identical, an explicit-approval instruction does not change the deny or "
     .. "its reason, the reason names :CodriverHandover, an unrecognised tool defaults to "
-    .. "deny, the vendored diff surface stays allowed, and driver mode releases the same payload"
+    .. "deny, the vendored diff surface stays allowed, driver mode releases the same payload, and the "
+    .. "test-commands file is refused under a covering write_allow while its sibling is allowed"
 )

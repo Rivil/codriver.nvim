@@ -82,6 +82,11 @@ require("codriver").setup({
   -- own test suite without opening up the allowlist itself.
   test_command = "mise run test",
 
+  -- Where per-project test commands are read from (see "Test commands per
+  -- project" below). Defaults to $XDG_CONFIG_HOME/codriver/test_commands.lua,
+  -- or ~/.config/codriver/test_commands.lua; must be absolute or start with ~/.
+  -- test_commands_file = "~/dotfiles/codriver/test_commands.lua",
+
   -- Extends the read-only Bash allowlist beyond its hardcoded defaults
   -- (command heads like `rg`/`git`/`ls`, and git subcommands like `status`).
   -- Additive only — this can never shrink or replace the built-in floor, only
@@ -119,6 +124,50 @@ require("codriver").setup({
 
 Run `:checkhealth codriver` to see the effective Bash allowlist — hardcoded
 defaults plus any `bash_allow` additions.
+
+#### Test commands per project
+
+`test_command` is one command allowed everywhere. To let the navigator run
+different test commands in different projects, list them in
+`test_commands.lua`, read from `$XDG_CONFIG_HOME/codriver/test_commands.lua`
+(`~/.config/codriver/test_commands.lua` when `XDG_CONFIG_HOME` is unset or
+relative), whatever `NVIM_APPNAME` is, or from `test_commands_file`. It lives
+outside every repository on purpose, so a cloned repo cannot allowlist its own
+commands, and the navigator can never write it, even when a `write_allow`
+entry covers its directory.
+
+```lua
+-- ~/.config/codriver/test_commands.lua
+return {
+  -- A plain string applies in every project.
+  "make check",
+  -- A table is scoped: allowed only inside the listed projects.
+  { command = "mise run test", projects = { "~/dev/codriver", "~/dev/dross" } },
+}
+```
+
+- **Project scoping.** A scoped entry is allowed only while the codriver
+  session serves one of its `projects` or a directory inside one. Paths are
+  matched with a segment boundary after `~` and symlinks are resolved:
+  `~/dev/foo` covers `~/dev/foo/sub`, never `~/dev/foo-bar`. The project is
+  the one `:CodriverStart` serves, so before `:CodriverStart` every scoped
+  entry is refused. A refused scoped command is reported as scoped to other
+  projects. `projects = {}` is malformed, never "everywhere".
+- **Any entry wins.** A command listed in several entries is allowed when any
+  one of them permits it in this project, whatever their order.
+- **Data only.** The file is loaded with an empty environment: it must
+  `return { ... }` of literals. Touching any global (`os`, `require`, `vim`)
+  or calling a string method makes it malformed.
+- **Errors.** A malformed file raises one ERROR naming the problem and none of
+  its entries apply; `test_command` still does, and a missing file is not an
+  error.
+- **Reload on `:CodriverStart`.** The file is read at `setup()` and again at
+  every `:CodriverStart`. An edit applies at the next `:CodriverStart`, not
+  live.
+
+The navigator's prompt context lists only the test commands runnable in this
+project. `:checkhealth codriver` shows the file, each entry, and whether it
+applies in the current project.
 
 ## Usage
 

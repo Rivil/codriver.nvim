@@ -256,6 +256,45 @@ describe("codriver.config", function()
     end)
   end)
 
+  describe("the test_commands_file option", function()
+    it("rejects a non-string with the same error shape as test_command", function()
+      local ok, err = pcall(config.resolve, { test_commands_file = 42 })
+
+      assert.is_false(ok)
+      assert.is_truthy(
+        tostring(err):find("codriver.config: test_commands_file must be ", 1, true),
+        "the error must open the way every other option's does, naming the option"
+      )
+      assert.is_truthy(tostring(err):find("got 42", 1, true), "the error must show the value it refused")
+    end)
+
+    it("rejects a relative or empty path, naming it", function()
+      -- A relative path is read from wherever Neovim stands — inside a repo,
+      -- where a clone could allowlist its own commands.
+      for _, path in ipairs({ "test_commands.lua", "", "~other/test_commands.lua" }) do
+        local ok, err = pcall(config.resolve, { test_commands_file = path })
+
+        assert.is_false(ok, ("%q must be refused"):format(path))
+        assert.is_truthy(tostring(err):find("test_commands_file", 1, true))
+      end
+    end)
+
+    it("passes an absolute or ~/ path through as given", function()
+      assert.are.equal(
+        "/etc/codriver.lua",
+        config.resolve({ test_commands_file = "/etc/codriver.lua" }).codriver.test_commands_file
+      )
+      assert.are.equal("~/x/tc.lua", config.resolve({ test_commands_file = "~/x/tc.lua" }).codriver.test_commands_file)
+    end)
+
+    it("defaults to nil and never reaches .claudecode", function()
+      local resolved = config.resolve({})
+
+      assert.is_nil(resolved.codriver.test_commands_file)
+      assert.is_nil(config.resolve({ test_commands_file = "/x.lua" }).claudecode.test_commands_file)
+    end)
+  end)
+
   describe("the review_on_save option", function()
     it("defaults to false", function()
       assert.is_false(config.resolve({}).codriver.review_on_save)

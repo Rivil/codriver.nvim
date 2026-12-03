@@ -19,6 +19,12 @@ local function navigator_deny(rule)
   }
 end
 
+-- A test command test_commands.lua pins only to other projects: refused here
+-- like any unlisted command, but named as scoped so the navigator (and the
+-- user reading the refusal) knows the allowance exists, just not in this project.
+local SCOPED_ELSEWHERE_RULE = "this test command is scoped to other projects in test_commands.lua "
+  .. "and is not runnable in this one"
+
 local INDETERMINATE_REASON = "codriver: role could not be determined for this live session — "
   .. "denying by default. This is a harness-level refusal, not retryable."
 
@@ -257,6 +263,40 @@ function M.covers(root, target)
   return true
 end
 
+---The refusal for a write that reaches the session's test-commands file (c-7),
+---or nil when it does not or the session names no such file. The file is what
+---allowlists test commands, so a navigator that could write it could grant
+---itself any command: checked ahead of every writable root, so no write_allow
+---entry can cover it.
+---
+---The file is resolved exactly as the target is, through `realpath`, so a
+---symlink to it and a not-yet-existing file (parent resolved) both match.
+---Compared case-insensitively, as .dross/gate and .dross/local.toml are: on a
+---case-insensitive filesystem a new TEST_COMMANDS.lua is the file the loader
+---later opens. A file that will not resolve (a dangling link) could be created
+---through its link's destination, which nothing here can see, so it refuses
+---every write rather than guess.
+---@param target string the resolved write target
+---@param session table
+---@param realpath function?
+---@return string? rule
+local function test_commands_file_rule(target, session, realpath)
+  local file = session.test_commands_file
+  if type(file) ~= "string" or file == "" then
+    return nil
+  end
+  local rule = ("%s is the test-commands file, which allowlists test commands, "
+    .. "and is never navigator-writable"):format(file)
+  local resolved = M.resolve_path(file, "/", realpath)
+  if not resolved then
+    return rule .. "; it could not be resolved, so no write can be shown not to reach it"
+  end
+  if target:lower() == resolved:lower() then
+    return rule
+  end
+  return nil
+end
+
 ---@param path any
 ---@param session table
 ---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, realpath: function? }?
@@ -272,6 +312,10 @@ local function navigator_write(path, session, ctx)
   local target = M.resolve_path(path, base or "/", ctx.realpath)
   if not target then
     return false, "the write target could not be resolved"
+  end
+  local protected_rule = test_commands_file_rule(target, session, ctx.realpath)
+  if protected_rule then
+    return false, protected_rule
   end
   local excluded_rule = nil
   for _, root in ipairs(M.writable_roots(session, ctx)) do
@@ -291,7 +335,11 @@ end
 ---root, the payload's cwd and transcript_path, and an injected realpath.
 ---Without it no navigator write is allowed.
 ---@param payload { tool: string, tool_input: table? }
----@param session { live: boolean, role: string?, test_command: string?, bash_allow: table?, write_allow: table? }?
+---`session.test_commands` are allowed alongside `session.test_command`; a
+---refused command that is one of `session.test_commands_elsewhere` is named
+---as scoped to other projects rather than as off the allowlist.
+---`session.test_commands_file` is never navigator-writable, whatever covers it.
+---@param session { live: boolean, role: string?, test_command: string?, test_commands: string[]?, test_commands_elsewhere: string[]?, test_commands_file: string?, bash_allow: table?, write_allow: table? }?
 ---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, realpath: function? }?
 ---@return { permission: "allow"|"deny", reason: string? }
 function M.decide(payload, session, ctx)
@@ -313,9 +361,12 @@ function M.decide(payload, session, ctx)
 
   if tool == "Bash" then
     local tool_input = payload.tool_input or {}
-    local verdict = bash.evaluate(tool_input.command, session.test_command, session.bash_allow)
+    local verdict = bash.evaluate(tool_input.command, session.test_command, session.bash_allow, session.test_commands)
     if verdict.allow then
       return { permission = "allow" }
+    end
+    if bash.matches_any(tool_input.command, session.test_commands_elsewhere) then
+      return navigator_deny("Bash: " .. SCOPED_ELSEWHERE_RULE)
     end
     return navigator_deny("Bash: " .. (verdict.rule or "not on the read-only shell allowlist"))
   end

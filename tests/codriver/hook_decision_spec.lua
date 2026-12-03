@@ -179,6 +179,49 @@ describe("codriver.hook.decision", function()
       )
     end)
 
+    describe("scoped test commands", function()
+      -- Shaped like a probed record: test_commands are runnable in this
+      -- project, test_commands_elsewhere are pinned only to other projects.
+      local SCOPED = {
+        live = true,
+        role = "navigator",
+        test_command = TEST_COMMAND,
+        test_commands = { "make check" },
+        test_commands_elsewhere = { "cargo test" },
+      }
+      local SCOPED_WORDING = "scoped to other projects"
+
+      it("allows test_command and every test_commands entry; a chain on one still denies (c-2)", function()
+        assert.are.equal("allow", decide("Bash", { command = TEST_COMMAND }, SCOPED).permission)
+        assert.are.equal("allow", decide("Bash", { command = "make check" }, SCOPED).permission)
+        assert.are.equal("deny", decide("Bash", { command = "make check; rm -rf x" }, SCOPED).permission)
+      end)
+
+      it("denies a command only in test_commands_elsewhere, saying it is scoped to other projects (c-3)", function()
+        local result = decide("Bash", { command = "  cargo test " }, SCOPED)
+
+        assert.are.equal("deny", result.permission)
+        assert.is_truthy(result.reason:find(SCOPED_WORDING, 1, true), result.reason)
+        assert.is_falsy(result.reason:find("not on the read-only shell allowlist", 1, true), result.reason)
+        assert.is_truthy(result.reason:find(":CodriverHandover", 1, true), "still the navigator refusal")
+      end)
+
+      it("denies a command in neither list with the ordinary allowlist rule, never the scoped wording", function()
+        for _, command in ipairs({ "npm test", "cargo test --release", "cargo test; rm x" }) do
+          local result = decide("Bash", { command = command }, SCOPED)
+          assert.are.equal("deny", result.permission, command)
+          assert.is_falsy(result.reason:find(SCOPED_WORDING, 1, true), command .. ": " .. result.reason)
+        end
+        local plain = decide("Bash", { command = "npm test" }, SCOPED)
+        assert.is_truthy(plain.reason:find("npm is not on the read-only shell allowlist", 1, true), plain.reason)
+      end)
+
+      it("lets test_commands win over test_commands_elsewhere if a command is somehow in both", function()
+        local both = { live = true, role = "navigator", test_commands = { "x y" }, test_commands_elsewhere = { "x y" } }
+        assert.are.equal("allow", decide("Bash", { command = "x y" }, both).permission)
+      end)
+    end)
+
     -- write_allow entries resolve against ctx.project_root (t-1): without a
     -- project root no entry can be matched, so these pass one.
     local WA_CTX = { project_root = "/repo", cwd = "/repo" }
@@ -651,6 +694,138 @@ describe("codriver.hook.decision", function()
     end)
   end)
 
+  -- The test-commands file allowlists test commands, so a navigator able to
+  -- write it could grant itself any command (c-7). It is refused ahead of every
+  -- writable root, resolved as the target is, and compared case-insensitively.
+  describe("the test-commands file", function()
+    local corpus = require("tests.codriver.fixtures.write_corpus")
+    local WRITE_TOOLS = { "Write", "Edit", "MultiEdit", "NotebookEdit" }
+    local CFG = "/home/u/.config/codriver"
+    local FILE = CFG .. "/test_commands.lua"
+
+    ---A navigator session whose write_allow covers CFG (and the corpus's notes).
+    local function session(overrides)
+      local s = { live = true, role = "navigator", write_allow = { "notes", CFG }, test_commands_file = FILE }
+      for k, v in pairs(overrides or {}) do
+        s[k] = v
+      end
+      return s
+    end
+
+    ---The corpus ctx over a fake filesystem: `links` maps a path to its
+    ---realpath answer; every other path does not exist.
+    local function ctx_with(links)
+      local ctx = corpus.ctx()
+      ctx.realpath = function(p)
+        return links[p]
+      end
+      return ctx
+    end
+
+    local function write(tool, path, s, ctx)
+      local field = tool == "NotebookEdit" and "notebook_path" or "file_path"
+      return decision.decide({ tool = tool, tool_input = { [field] = path } }, s or session(), ctx or ctx_with({}))
+    end
+
+    local function assert_names_file(result, what)
+      assert.are.equal("deny", result.permission, what)
+      assert.is_truthy(result.reason:find(FILE, 1, true), what .. ": " .. tostring(result.reason))
+      assert.is_truthy(result.reason:find("test-commands file", 1, true), what .. ": " .. tostring(result.reason))
+    end
+
+    it("denies Write and Edit to the file under a covering write_allow, while a sibling allows (c-7)", function()
+      local ctx = ctx_with({ [CFG] = CFG, [FILE] = FILE, ["/home/u/.config"] = "/home/u/.config" })
+      for _, tool in ipairs(WRITE_TOOLS) do
+        assert_names_file(write(tool, FILE, nil, ctx), tool)
+        assert.are.equal("allow", write(tool, CFG .. "/other.lua", nil, ctx).permission, tool .. " other.lua")
+      end
+    end)
+
+    it("holds when the file does not exist yet", function()
+      for _, tool in ipairs(WRITE_TOOLS) do
+        assert_names_file(write(tool, FILE), tool)
+      end
+      assert.are.equal("allow", write("Write", CFG .. "/other.lua").permission)
+    end)
+
+    it("holds for a symlink that resolves to the file", function()
+      local link = corpus.ROOT .. "/notes/tc.lua"
+      local ctx = ctx_with({ [link] = FILE })
+      assert_names_file(write("Write", link, nil, ctx), "absolute link")
+      assert_names_file(write("Edit", "notes/tc.lua", nil, ctx), "relative link")
+      assert.are.equal("allow", write("Write", "notes/todo.md", nil, ctx).permission)
+    end)
+
+    it("holds when the file, or a directory above it, is itself a symlink", function()
+      local real_file = ctx_with({ [FILE] = "/dotfiles/tc.lua" })
+      local s = session({ write_allow = { "/dotfiles", CFG } })
+      assert_names_file(write("Write", FILE, s, real_file), "the link itself")
+      assert_names_file(write("Write", "/dotfiles/tc.lua", s, real_file), "the link's destination")
+      assert.are.equal("allow", write("Write", "/dotfiles/other.lua", s, real_file).permission)
+
+      local real_dir = ctx_with({ ["/home/u/.config"] = "/dotfiles/config" })
+      s = session({ write_allow = { "/dotfiles" } })
+      assert_names_file(write("Write", "/dotfiles/config/codriver/test_commands.lua", s, real_dir), "through the dir")
+      assert.are.equal("allow", write("Write", "/dotfiles/config/codriver/other.lua", s, real_dir).permission)
+    end)
+
+    it("denies another case of the file name or its directory while the file is absent (c-7)", function()
+      -- write_allow "/" covers every absolute path, so only the guard can deny.
+      local s = session({ write_allow = { "/" } })
+      for _, path in ipairs({
+        CFG .. "/TEST_COMMANDS.lua",
+        CFG .. "/Test_Commands.LUA",
+        "/home/u/.config/CODRIVER/test_commands.lua",
+        "/HOME/U/.CONFIG/codriver/test_commands.lua",
+      }) do
+        assert_names_file(write("Write", path, s), path)
+      end
+      assert.are.equal("allow", write("Write", CFG .. "/TEST_COMMANDS.lua.bak", s).permission)
+      assert.are.equal("allow", write("Write", "/home/u/.config/CODRIVER/other.lua", s).permission)
+    end)
+
+    it("refuses every write when the file is a dangling link, naming it", function()
+      local ctx = ctx_with({ [FILE] = false })
+      assert_names_file(write("Write", CFG .. "/other.lua", nil, ctx), "dangling file")
+      assert_names_file(write("Write", "notes/todo.md", nil, ctx), "dangling file, unrelated target")
+    end)
+
+    it("leaves every write decision unchanged when the session has no test_commands_file", function()
+      for _, absent in ipairs({ false, "" }) do
+        local s = corpus.session()
+        s.test_commands_file = absent or nil
+        for _, entry in ipairs(corpus.paths) do
+          local path, allow, why = entry[1], entry[2], entry[3]
+          for _, tool in ipairs(WRITE_TOOLS) do
+            assert.are.equal(
+              allow and "allow" or "deny",
+              write(tool, path, s, corpus.ctx()).permission,
+              ("%s %s (%s), test_commands_file %q"):format(tool, path, why, tostring(absent or nil))
+            )
+          end
+        end
+        -- Without the guard, a covering write_allow reaches the file as any other.
+        local unguarded = session()
+        unguarded.test_commands_file = absent or nil
+        assert.are.equal("allow", write("Write", FILE, unguarded).permission)
+      end
+    end)
+
+    it("leaves driver mode unchanged", function()
+      assert.are.equal("allow", write("Write", FILE, session({ role = "driver" })).permission)
+    end)
+
+    it("is refused to an unlinked Claude held to a session carrying the file", function()
+      local result = decision.decide_unlinked(
+        { tool = "Write", tool_input = { file_path = FILE } },
+        { session() },
+        ctx_with({})
+      )
+      assert_names_file(result, "unlinked")
+      assert.is_truthy(result.reason:find(decision.UNLINKED_NOTE, 1, true))
+    end)
+  end)
+
   describe("memory_dir", function()
     it("is memory/ beside the transcript, byte-for-byte, for any characters in the parent (c-8)", function()
       for _, parent in ipairs({
@@ -760,6 +935,23 @@ describe("codriver.hook.decision", function()
 
       assert.are.equal("deny", decision.decide_unlinked(p, { allows_gh, plain }, CTX).permission)
       assert.are.equal("deny", decision.decide_unlinked(p, { plain, allows_gh }, CTX).permission)
+    end)
+
+    it("honours the matched session's test_commands and test_commands_elsewhere (c-10)", function()
+      local matched = {
+        live = true,
+        role = "navigator",
+        test_commands = { "make check" },
+        test_commands_elsewhere = { "cargo test" },
+      }
+
+      local allowed = decision.decide_unlinked(payload("Bash", { command = "make check" }), { matched }, CTX)
+      assert.are.equal("allow", allowed.permission)
+
+      local refused = decision.decide_unlinked(payload("Bash", { command = "cargo test" }), { matched }, CTX)
+      assert.are.equal("deny", refused.permission)
+      assert.is_truthy(refused.reason:find("scoped to other projects", 1, true), refused.reason)
+      assert.is_truthy(refused.reason:find(decision.UNLINKED_NOTE, 1, true))
     end)
 
     it("denies a matched record with an unknown role as indeterminate, with the unlinked note (c-8, c-2)", function()

@@ -236,11 +236,24 @@ describe("codriver", function()
   end)
 
   describe("setup", function()
-    local vendor, terminal, saved, readable
+    local vendor, terminal, saved, readable, real_getenv, env
 
     before_each(function()
       events = {}
       readable = {}
+
+      -- setup() now reads the test-commands file from $XDG_CONFIG_HOME, through
+      -- os.getenv. Pointed at a directory that does not exist, so no spec here
+      -- ever loads the real user's file — a broken one there would add an ERROR
+      -- to every setup() below. Anything not named in `env` reads through.
+      env = { XDG_CONFIG_HOME = "/tmp/codriver-init-spec/no-such-config" }
+      real_getenv = os.getenv
+      os.getenv = function(name) -- luacheck: ignore 122
+        if env[name] ~= nil then
+          return env[name]
+        end
+        return real_getenv(name)
+      end
       terminal = fake_terminal()
       vendor = fake_vendor(terminal)
 
@@ -340,6 +353,7 @@ describe("codriver", function()
       _G.vim.split = nil
       _G.vim.o = nil
       _G.vim.keymap = nil
+      os.getenv = real_getenv -- luacheck: ignore 122
       _G.reset_vim_stub()
     end)
 
@@ -641,6 +655,146 @@ describe("codriver", function()
 
         handler_for(_G.vim.api, "CodriverHandover")({})
         assert.are.equal("driver", codriver.role.get())
+      end)
+    end)
+
+    describe("the test-commands file", function()
+      local written
+
+      ---A real file on disk holding `text`, removed again in after_each.
+      ---@param text string
+      ---@return string path
+      local function file_with(text)
+        local path = os.tmpname()
+        local file = assert(io.open(path, "w"))
+        file:write(text)
+        file:close()
+        table.insert(written, path)
+        return path
+      end
+
+      ---A path guaranteed not to exist.
+      ---@return string
+      local function missing_path()
+        local path = os.tmpname()
+        os.remove(path)
+        return path .. ".missing"
+      end
+
+      ---Every notification at ERROR level.
+      ---@return table[]
+      local function errors()
+        local found = {}
+        for _, n in ipairs(_G.vim._notifications) do
+          if n.level == _G.vim.log.levels.ERROR then
+            table.insert(found, n)
+          end
+        end
+        return found
+      end
+
+      local encoded
+
+      before_each(function()
+        codriver.role._reset()
+        written = {}
+        -- The records state.publish() hands to the writer, captured rather
+        -- than encoded: "the record was published" is the assertion.
+        encoded = {}
+        _G.vim.json.encode = function(record)
+          table.insert(encoded, record)
+          return "{}"
+        end
+      end)
+
+      after_each(function()
+        for _, path in ipairs(written) do
+          os.remove(path)
+        end
+      end)
+
+      it("survives a syntax error: one ERROR naming the file, a published record, opts.test_command alone", function()
+        local path = file_with('return { "make check", ')
+
+        local ok, err = pcall(codriver.setup, { test_command = "mise run test", test_commands_file = path })
+
+        assert.is_true(ok, "a broken file must never raise out of setup(): " .. tostring(err))
+        local reported = errors()
+        assert.are.equal(1, #reported, "exactly one ERROR for one broken file")
+        assert.is_truthy(reported[1].msg:find(path, 1, true), "the ERROR must name the file")
+        assert.is_true(#encoded > 0, "the navigator record must still be published")
+        assert.are.equal("navigator", encoded[#encoded].role)
+        assert.are.equal("mise run test", encoded[#encoded].test_command)
+        assert.are.same({ "mise run test" }, codriver.config.test_commands)
+        assert.are.equal(path, codriver.config.test_commands_file)
+        assert.is_truthy(codriver.config.test_commands_error, "the load error is kept for :checkhealth")
+      end)
+
+      it("keeps no entries from a file whose later entry is malformed", function()
+        local path = file_with('return { "make check", { command = "x", projects = {} } }')
+
+        codriver.setup({ test_commands_file = path })
+
+        assert.are.same({}, codriver.config.test_commands, "a broken file grants nothing, not its good half")
+        assert.are.equal(1, #errors())
+      end)
+
+      it("says nothing about a missing file and keeps opts.test_command", function()
+        local path = missing_path()
+
+        codriver.setup({ test_command = "mise run test", test_commands_file = path })
+
+        assert.are.same({}, _G.vim._notifications, "a missing file is not an error")
+        assert.are.same({ "mise run test" }, codriver.config.test_commands)
+        assert.are.equal(path, codriver.config.test_commands_file)
+        assert.is_nil(codriver.config.test_commands_error)
+      end)
+
+      it("merges a valid file's entries with opts.test_command as a plain entry", function()
+        local path = file_with([[
+          return {
+            "make check",
+            { command = "mise run e2e", projects = { "~/dev/foo" } },
+          }
+        ]])
+
+        codriver.setup({ test_command = "mise run test", test_commands_file = path })
+
+        assert.are.same({
+          "make check",
+          { command = "mise run e2e", projects = { "~/dev/foo" } },
+          "mise run test",
+        }, codriver.config.test_commands)
+        assert.are.same({}, errors())
+      end)
+
+      it("adds no entry for an unset or blank opts.test_command", function()
+        local path = file_with('return { "make check" }')
+
+        codriver.setup({ test_commands_file = path })
+        assert.are.same({ "make check" }, codriver.config.test_commands)
+
+        codriver.setup({ test_command = "  ", test_commands_file = path })
+        assert.are.same({ "make check" }, codriver.config.test_commands)
+      end)
+
+      it("reads $XDG_CONFIG_HOME/codriver/test_commands.lua when no path is given", function()
+        env.XDG_CONFIG_HOME = "/tmp/codriver-init-spec/xdg"
+
+        codriver.setup({})
+
+        assert.are.equal("/tmp/codriver-init-spec/xdg/codriver/test_commands.lua", codriver.config.test_commands_file)
+      end)
+
+      it("expands a ~/ override against $HOME", function()
+        local path = file_with('return { "make check" }')
+        local dir, name = path:match("^(.*)/([^/]+)$")
+        env.HOME = dir
+
+        codriver.setup({ test_commands_file = "~/" .. name })
+
+        assert.are.equal(path, codriver.config.test_commands_file)
+        assert.are.same({ "make check" }, codriver.config.test_commands)
       end)
     end)
 

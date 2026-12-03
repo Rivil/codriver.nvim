@@ -190,6 +190,39 @@ describe("codriver.hook.bash", function()
       )
     end)
 
+    describe("test_commands list", function()
+      -- The session's test commands runnable in this project (plain entries
+      -- and entries scoped here), alongside opts.test_command. Each is the
+      -- same whole-command hole the single test command is.
+      local TEST_COMMANDS = { "make check" }
+
+      it("allows test_command and every test_commands entry, each matched whole and trimmed (c-2)", function()
+        assert.is_truthy(bash.allows("mise run test", TEST_COMMAND, nil, TEST_COMMANDS))
+        assert.is_truthy(bash.allows("make check", TEST_COMMAND, nil, TEST_COMMANDS))
+        assert.is_truthy(bash.allows("  make check ", TEST_COMMAND, nil, { " make check\t" }))
+        assert.is_falsy(bash.allows("make check", TEST_COMMAND), "without the list, make check is not allowed")
+      end)
+
+      it("never widens a test_commands entry to a chain or a prefix", function()
+        for _, command in ipairs({ "make check; rm -rf x", "make check && rm x", "make check-all", "make" }) do
+          assert.is_falsy(
+            bash.allows(command, TEST_COMMAND, nil, TEST_COMMANDS),
+            ("%q is not a test_commands entry"):format(command)
+          )
+        end
+      end)
+
+      it("ignores non-string entries and a non-table list rather than raising", function()
+        assert.has_no.errors(function()
+          bash.allows("make check", nil, nil, "make check")
+          bash.allows("make check", nil, nil, { 42, false, "make check" })
+        end)
+        assert.is_falsy(bash.allows("make check", nil, nil, "make check"))
+        assert.is_truthy(bash.allows("make check", nil, nil, { 42, false, "make check" }))
+        assert.is_falsy(bash.allows("", nil, nil, { "" }), "an empty entry never makes an empty command runnable")
+      end)
+    end)
+
     describe("bash_allow additions", function()
       it("allows a command whose head is only present in bash_allow.heads", function()
         local bash_allow = { heads = { "jq" } }
@@ -412,6 +445,30 @@ describe("codriver.hook.bash", function()
       assert.is_true(listed.jq)
       assert.is_nil(listed["a;b"])
       assert.is_nil(listed.a)
+    end)
+
+    it("runnable_examples(): lists every test_commands entry once and never an elsewhere one", function()
+      -- Shaped like a published session: test_commands already holds
+      -- opts.test_command (merged in as a plain entry); elsewhere holds a
+      -- command scoped only to other projects, which is never passed in.
+      local session = {
+        test_command = TEST_COMMAND,
+        test_commands = { TEST_COMMAND, "make check", "just lint" },
+        test_commands_elsewhere = { "cargo test" },
+      }
+      local examples = bash.runnable_examples(session.test_command, nil, session.test_commands)
+      local listed = {}
+      for _, command in ipairs(examples) do
+        assert.is_nil(listed[command], command .. " listed twice")
+        listed[command] = true
+        assert.is_true(bash.evaluate(command, session.test_command, nil, session.test_commands).allow, command)
+      end
+      for _, command in ipairs(session.test_commands) do
+        assert.is_true(listed[command], command .. " missing")
+      end
+      for _, command in ipairs(session.test_commands_elsewhere) do
+        assert.is_nil(listed[command], command .. " is scoped elsewhere and must not be listed")
+      end
     end)
 
     it("runnable_examples(): no test command listed when none is configured", function()

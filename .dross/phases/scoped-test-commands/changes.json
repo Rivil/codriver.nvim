@@ -1,0 +1,429 @@
+{
+  "phase": "scoped-test-commands",
+  "pr": 19,
+  "base": "milestone/v0.4",
+  "base_commit": "83b401ff1510a94e05261b3a0c453b3c9faaceec",
+  "status": "shipped",
+  "tasks": {
+    "t-1": {
+      "files": [
+        "lua/codriver/test_commands.lua",
+        "tests/codriver/test_commands_spec.lua",
+        "lua/codriver/init.lua"
+      ],
+      "commit": "42178e0",
+      "completed_at": "2026-12-03T08:00:14.365133Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "test_commands.load",
+          "loc": "lua/codriver/test_commands.lua:204",
+          "what": "loads test_commands.lua data-only in a sandbox and resolves each command to here/elsewhere for a project with segment-boundary symlink-resolved matching"
+        }
+      ]
+    },
+    "t-2": {
+      "files": [
+        "lua/codriver/hook/state.lua",
+        "lua/codriver/hook/unlinked.lua",
+        "tests/codriver/hook_state_spec.lua",
+        "tests/codriver/hook_unlinked_spec.lua",
+        "tests/nvim/hook_state_check.lua"
+      ],
+      "commit": "4a9701d",
+      "completed_at": "2026-12-03T08:03:07.399208Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "state.publish",
+          "loc": "lua/codriver/hook/state.lua:98",
+          "what": "state record carries test_commands, test_commands_elsewhere and test_commands_file through publish/read/probe and unlinked matches; serving() exposes the served project dir"
+        }
+      ]
+    },
+    "t-3": {
+      "files": [
+        "lua/codriver/hook/bash.lua",
+        "lua/codriver/hook/decision.lua",
+        "tests/codriver/hook_bash_spec.lua",
+        "tests/codriver/hook_decision_spec.lua"
+      ],
+      "commit": "dd10a54",
+      "completed_at": "2026-12-03T08:06:15.713422Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "bash.matches_any",
+          "loc": "lua/codriver/hook/bash.lua:199",
+          "what": "navigator Bash allows any session test_commands entry exactly and refuses test_commands_elsewhere ones with a scoped-to-other-projects reason"
+        }
+      ]
+    },
+    "t-4": {
+      "files": [
+        "lua/codriver/config.lua",
+        "lua/codriver/init.lua",
+        "tests/codriver/config_spec.lua",
+        "tests/codriver/init_spec.lua"
+      ],
+      "commit": "f8f475f",
+      "completed_at": "2026-12-03T08:10:54.087316Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "load_test_commands",
+          "loc": "lua/codriver/init.lua:97",
+          "what": "setup() loads test_commands.lua (or the test_commands_file override) without raising, merges opts.test_command as a plain entry and exposes entries/path/error on M.config"
+        }
+      ]
+    },
+    "t-5": {
+      "files": [
+        "lua/codriver/hook/decision.lua",
+        "tests/codriver/hook_decision_spec.lua",
+        "tests/nvim/enforcement_write_check.lua"
+      ],
+      "commit": "3e1dba0",
+      "completed_at": "2026-12-03T08:14:50.994548Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "test_commands_file_rule",
+          "loc": "lua/codriver/hook/decision.lua:283",
+          "what": "navigator writes resolving case-insensitively to the session's test_commands_file are refused before any writable root, so write_allow can never cover it"
+        }
+      ]
+    },
+    "t-6": {
+      "files": [
+        "lua/codriver/hook/prompt_context.lua",
+        "tests/codriver/hook_prompt_context_spec.lua"
+      ],
+      "commit": "89ad326",
+      "completed_at": "2026-12-03T08:16:26.254538Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "shell_lines",
+          "loc": "lua/codriver/hook/prompt_context.lua:152",
+          "what": "navigator prompt context lists test_command and each project-runnable test_commands entry as a test command and never test_commands_elsewhere"
+        }
+      ]
+    },
+    "t-7": {
+      "files": [
+        "lua/codriver/init.lua",
+        "lua/codriver/session.lua",
+        "lua/codriver/hook/state.lua",
+        "tests/nvim/enforcement_scoped_test_commands_check.lua"
+      ],
+      "commit": "2afa730",
+      "completed_at": "2026-12-03T08:20:21.483765Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "state.set_test_commands",
+          "loc": "lua/codriver/hook/state.lua:159",
+          "what": "every state write resolves loaded test_commands.lua entries against the serving project dir; :CodriverStart re-reads the file"
+        }
+      ]
+    },
+    "t-8": {
+      "files": [
+        "lua/codriver/health.lua",
+        "tests/nvim/health_check.lua"
+      ],
+      "commit": "e5f738b",
+      "completed_at": "2026-12-03T08:22:23.808154Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "check_test_commands",
+          "loc": "lua/codriver/health.lua:144",
+          "what": ":checkhealth codriver reports the test-commands file, its load error, and each entry with whether it applies in the served project (else cwd)"
+        }
+      ]
+    },
+    "t-9": {
+      "files": [
+        "README.md",
+        "ARCHITECTURE.md",
+        "tests/codriver/readme_spec.lua"
+      ],
+      "commit": "b69c0ff",
+      "completed_at": "2026-12-03T08:23:52.24119Z",
+      "landmarks": [
+        {
+          "feature": "scoped test commands",
+          "symbol": "README Test commands per project",
+          "loc": "README.md:128",
+          "what": "documents test_commands.lua location/override, entry shape, segment-boundary project scoping, data-only loading and reload on :CodriverStart"
+        }
+      ]
+    }
+  },
+  "reviews": {
+    "t-1": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-6",
+          "text": "Error returns are dropped with no comment saying why: lua/codriver/test_commands.lua:205 `file:close()` (the nil, err return is ignored), and in tests/codriver/test_commands_spec.lua:69-70 the after_each cleanup ignores the results of `os.execute(\"chmod 600 ...\")` and `os.remove(path)`. Add a comment at each site giving the reason (e.g. closing a read-only handle after a successful read cannot lose data; temp-file cleanup is best-effort) or surface the error.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-6",
+          "text": "run_sandboxed (lua/codriver/test_commands.lua ~148-151): the count hook stays installed after pcall(chunk) returns, until `string_mt.__index = string_index` and `debug.sethook(saved...)` have run. If the chunk finishes just short of INSTRUCTION_CAP, the hook can fire on one of those two lines and raise cap_message outside the pcall. load() would then throw instead of returning an error, and the string metatable could be left raising. Clearing the hook inside the protected call (or restoring under a second pcall) closes the window.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-6",
+          "text": "lua/codriver/init.lua is changed (version patch 2 -\u003e 3) but is not in the task's declared files (test_commands.lua, test_commands_spec.lua).",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-11",
+          "text": "M.resolve silently skips any entry that is neither a string nor a table with a string command: the if/elseif has no else arm. load() already rejects such entries, but a caller passing unvalidated entries gets no signal.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-6",
+          "text": "The assigns-a-global test checks for the fragment \"x\", which the error string can contain just through its os.tmpname() path. Checking \"cannot set global x\" would make the test able to fail.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-6",
+          "text": "The instruction cap and the disabled string methods do not stop a few dozen `s = s .. s` statements from building a string of gigabytes. Memory is not bounded; this is low risk for a user-owned config file.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-6",
+          "text": "The sandbox blocks string methods so `(\"x\"):rep(1e9)` cannot exhaust memory, but plain concatenation still can: `local s = \"x\" for i = 1, 31 do s = s .. s end` builds a string of about 2 GB in roughly 100 instructions, far under INSTRUCTION_CAP (lua/codriver/test_commands.lua run_sandboxed). The memory-exhaustion threat that motivated blocking rep is still open through `..`.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "lua/codriver/init.lua version patch bump (0.4.2 -\u003e 0.4.3) is outside the task's declared files. It looks like a required bump, since tests/codriver/init_spec.lua checks the version against dross state.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "default_path returns nil when neither XDG_CONFIG_HOME nor HOME is absolute. This is documented in its annotation, so the setup() caller (a sibling task) has to handle the nil explicitly.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-2": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "read()'s null-normalisation list is now a named NULLABLE table kept separate from FIELDS (it adds project_dir and leaves out role); a future field must be added to both lists, which the comments make clear",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-3": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "lua/codriver/hook/prompt_context.lua:160 still calls bash.runnable_examples(session.test_command, session.bash_allow) without session.test_commands, so the prompt context does not yet list the extra test commands; that file is outside this task's declared files and presumably belongs to a sibling task",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "matches_any trims and requires whole-string equality, and tests cover chain, prefix, non-string-entry and empty-entry cases",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-4": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/init.lua test_commands_path: with no test_commands_file and neither $XDG_CONFIG_HOME nor $HOME absolute, default_path() returns nil and load_test_commands silently reads nothing (no notify, test_commands_file left nil); documented in the docstring as intended, but a user with a broken environment gets no hint their file was never looked for",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "the '~/ override with no absolute $HOME' error branch in test_commands_path (notifies ERROR, loads nothing) has no spec driving it",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "config.resolve rejects relative, empty and ~user paths for test_commands_file, stricter than 'validated like the other options' but consistent with the locked source_file decision and covered by config_spec",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-5": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-7",
+          "text": "decision.lua:291-293: when test_commands_file itself does not resolve (realpath returns false, e.g. a dangling link), every navigator write is refused, including .dross/ and memory writes. This fails closed, is commented and is tested, but one broken dotfile link silently freezes all navigator writes, and the only signal is the deny reason.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The test_commands_file comparison is case-insensitive on every filesystem, so on a case-sensitive filesystem a different-case sibling such as TEST_COMMANDS.lua is also refused. This is intended and matches how .dross/gate and .dross/local.toml are handled.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The unit spec also covers MultiEdit, NotebookEdit, driver mode and the unlinked path, which goes beyond the contract.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-6": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-5",
+          "text": "test_commands entries are type-checked as strings before classification, consistent with runnable_examples' own add_test guard; the 'listed' assertions in the c-5 test also depend on decision.decide allowing session.test_commands (delivered by an earlier task), so the test exercises listing and enforcement together",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-7": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "init.lua start_session(true) runs apply_test_commands() before session.start(); after a :CodriverStop, state.set_test_commands() rewrites the deleted record (project_dir nil) even if the start then fails. This matches what role-change republishes already do after a stop, so it is not new exposure.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "load_test_commands() overwrites M.config.test_commands_file with the resolved path, so every later :CodriverStart reloads that frozen path rather than re-deriving the default from XDG_CONFIG_HOME/HOME. This is harmless unless the environment changes mid-session.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The malformed-reload fixture `return { (\"x\"):upper() }` depends on run_sandboxed() switching off string methods in lua/codriver/test_commands.lua. That holds today, so the check really does exercise the ERROR path.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-8": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "health.lua check_test_commands: a failed vim.uv.fs_stat(path) of any kind is reported as 'not found'. In practice only ENOENT gets there, because test_commands.load already turns any other open failure into test_commands_error, which is checked first.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "health.lua entry loop handles only string and table entries and skips anything else silently. load() has already validated every entry, so nothing else can reach it.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "A file entry whose text matches opts.test_command is also labelled '(opts.test_command)', because the origin is decided by string equality.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-9": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "ARCHITECTURE.md:64 the edited line runs well past the paragraph's wrap width ('`test_commands_file` (the path they were loaded from) to the session state file — surviving a role-flip republish'); reflow for consistency",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "README 'Paths are matched with a segment boundary after `~` and symlinks are resolved' reads ambiguously; 'after `~` is expanded and symlinks are resolved' would be clearer",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "readme_spec second test also pins test_commands_file, segment boundary, data only and the reload sentence, beyond the test_contract minimum",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    }
+  }
+}
