@@ -372,6 +372,64 @@ describe("codriver.config", function()
     it("defaults to nil", function()
       assert.is_nil(config.resolve({}).codriver.bash_allow)
     end)
+
+    -- The scoped shape is test_commands.lua's, with `head`/`subcommand` in place
+    -- of `command`. Resolving it against the served project is the state
+    -- writer's job; here it only has to be well formed and passed through.
+    for _, case in ipairs({
+      { field = "heads", key = "head", other = "subcommand", name = "make" },
+      { field = "git_subcommands", key = "subcommand", other = "head", name = "push" },
+    }) do
+      local field_name = "bash_allow." .. case.field
+
+      describe(field_name .. " scoped entries", function()
+        ---The error resolve() raises for `entry` placed second in the list.
+        ---@param entry any
+        ---@return string
+        local function second_entry_error(entry)
+          local ok, err = pcall(config.resolve, { bash_allow = { [case.field] = { "rg", entry } } })
+          assert.is_false(ok, ("%s must be refused"):format(vim.inspect(entry)))
+          return tostring(err)
+        end
+
+        it("resolves a mix of plain and scoped entries unchanged", function()
+          local list = { "rg", { [case.key] = case.name, projects = { "~/p" } } }
+          local resolved = config.resolve({ bash_allow = { [case.field] = list } })
+
+          assert.are.same(
+            { "rg", { [case.key] = case.name, projects = { "~/p" } } },
+            resolved.codriver.bash_allow[case.field]
+          )
+          assert.are_not.equal(list[2], resolved.codriver.bash_allow[case.field][2], "the result must not alias")
+        end)
+
+        local bad = {
+          { "no projects", { [case.key] = case.name } },
+          { "empty projects", { [case.key] = case.name, projects = {} } },
+          { ("empty %s"):format(case.key), { [case.key] = "", projects = { "/a" } } },
+          { "a relative project", { [case.key] = case.name, projects = { "rel/p" } } },
+          { ("a %s entry"):format(case.other), { [case.other] = case.name, projects = { "/a" } } },
+          { "an extra key", { [case.key] = case.name, projects = { "/a" }, when = "always" } },
+          { "a non-list projects", { [case.key] = case.name, projects = { "/a", extra = "/b" } } },
+          { "a non-string, non-table entry", 42 },
+        }
+        for _, row in ipairs(bad) do
+          it(("refuses %s, naming %s[2]"):format(row[1], field_name), function()
+            local err = second_entry_error(row[2])
+
+            assert.is_truthy(err:find(field_name .. "[2]", 1, true), "the error must name the offending entry: " .. err)
+          end)
+        end
+
+        it("accepts a bare ~ and an absolute project", function()
+          assert.has_no.errors(function()
+            config.resolve({
+              bash_allow = { [case.field] = { { [case.key] = case.name, projects = { "~", "/abs" } } } },
+            })
+          end)
+        end)
+      end)
+    end
   end)
 
   describe("the write_allow option", function()
@@ -398,6 +456,101 @@ describe("codriver.config", function()
 
     it("defaults to nil", function()
       assert.is_nil(config.resolve({}).codriver.write_allow)
+    end)
+  end)
+
+  describe("the tmux option", function()
+    it("is off when unset or false", function()
+      assert.is_nil(config.resolve({}).codriver.tmux)
+      assert.is_nil(config.resolve({ tmux = false }).codriver.tmux)
+    end)
+
+    it("resolves true to the default session, and a session name as given", function()
+      assert.are.same({}, config.resolve({ tmux = true }).codriver.tmux)
+      assert.are.same({ session = "work" }, config.resolve({ tmux = { session = "work" } }).codriver.tmux)
+    end)
+
+    it("never reaches .claudecode", function()
+      assert.is_nil(config.resolve({ tmux = true }).claudecode.tmux)
+    end)
+
+    for _, row in ipairs({ { '"yes"', "yes" }, { "1", 1 }, { '{ sesion = "x" }', { sesion = "x" } } }) do
+      it(("refuses tmux = %s, naming tmux"):format(row[1]), function()
+        local ok, err = pcall(config.resolve, { tmux = row[2] })
+
+        assert.is_false(ok)
+        assert.is_truthy(tostring(err):find("tmux", 1, true), "the error must name the option")
+      end)
+    end
+
+    it("names the misspelled key under tmux", function()
+      local _, err = pcall(config.resolve, { tmux = { sesion = "x" } })
+
+      assert.is_truthy(tostring(err):find("sesion", 1, true))
+    end)
+
+    -- tmux rewrites `.` and `:` in a session name it creates, so a lookup by the
+    -- name codriver was given would never find the session again.
+    for _, session in ipairs({ "a:b", "a.b", "", 42 }) do
+      it(("refuses session = %s, naming tmux.session"):format(vim.inspect(session)), function()
+        local ok, err = pcall(config.resolve, { tmux = { session = session } })
+
+        assert.is_false(ok)
+        assert.is_truthy(tostring(err):find("tmux.session", 1, true))
+      end)
+    end
+
+    it("does not mistake the injected provider default for the user's own", function()
+      -- claudecode_defaults puts provider = "auto" into the merged table; only
+      -- the user setting one alongside tmux is a clash.
+      assert.has_no.errors(function()
+        config.resolve({ tmux = true })
+      end)
+      assert.has_no.errors(function()
+        config.resolve({ tmux = true, claudecode = { terminal = { split_side = "left" } } })
+      end)
+    end)
+
+    it("refuses the user's own terminal provider alongside it, naming both", function()
+      local ok, err = pcall(config.resolve, { tmux = true, claudecode = { terminal = { provider = "native" } } })
+
+      assert.is_false(ok)
+      assert.is_truthy(tostring(err):find("tmux", 1, true))
+      assert.is_truthy(tostring(err):find("claudecode.terminal.provider", 1, true))
+    end)
+
+    it("lets a provider through when tmux is false", function()
+      local resolved = config.resolve({ tmux = false, claudecode = { terminal = { provider = "native" } } })
+
+      assert.are.equal("native", resolved.claudecode.terminal.provider)
+    end)
+
+    it("leaves the user's own terminal settings exactly as given when unset", function()
+      local external_terminal_cmd = function(cmd)
+        return { "kitty", cmd }
+      end
+      local resolved = config.resolve({
+        claudecode = {
+          terminal = {
+            provider = "external",
+            split_side = "left",
+            provider_opts = { external_terminal_cmd = external_terminal_cmd },
+          },
+        },
+      })
+
+      assert.are.same({
+        provider = "external",
+        split_side = "left",
+        provider_opts = { external_terminal_cmd = external_terminal_cmd },
+      }, resolved.claudecode.terminal)
+      assert.are.equal(
+        external_terminal_cmd,
+        resolved.claudecode.terminal.provider_opts.external_terminal_cmd,
+        "a function external_terminal_cmd must keep its identity"
+      )
+      assert.is_nil(resolved.tmux)
+      assert.is_nil(resolved.codriver.tmux)
     end)
   end)
 

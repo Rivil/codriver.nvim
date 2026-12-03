@@ -16,9 +16,37 @@ local function read_readme()
   return content
 end
 
+---The ```lua example under "### Options", fence to fence, or nil.
+---@param readme string
+---@return string|nil
+local function options_block(readme)
+  local options_start = readme:find("### Options", 1, true)
+  local fence_start = options_start and readme:find("```lua", options_start, true)
+  local fence_end = fence_start and readme:find("```", fence_start + 6, true)
+  return fence_end and readme:sub(fence_start, fence_end) or nil
+end
+
 describe("README Options section", function()
   local readme = read_readme()
   local lowered = readme:lower()
+
+  -- Scoped to the example block: the test_commands.lua section further down
+  -- also shows `projects = {`, which must not stand in for bash_allow's.
+  it("shows tmux, the scoped bash_allow shape and :CodriverAttachCmd in the example block", function()
+    local block = options_block(readme)
+    assert.is_truthy(block, "README must have a ```lua example under Options")
+
+    assert.is_truthy(block:find("tmux = ", 1, true), "the example block must show the tmux option")
+    assert.is_truthy(block:find(":CodriverAttachCmd", 1, true), "the example block must name :CodriverAttachCmd")
+
+    local bash_allow_at = block:find("bash_allow = {", 1, true)
+    assert.is_truthy(bash_allow_at, "the example block must show bash_allow")
+    local bash_allow = block:sub(bash_allow_at):match("^bash_allow = (%b{})")
+    assert.is_truthy(bash_allow, "bash_allow's table in the example block must close")
+    assert.is_truthy(bash_allow:find("head = ", 1, true), "bash_allow must show a scoped head entry")
+    assert.is_truthy(bash_allow:find("subcommand = ", 1, true), "bash_allow must show a scoped subcommand entry")
+    assert.is_truthy(bash_allow:find("projects = {", 1, true), "bash_allow must show the scoped entry's projects shape")
+  end)
 
   it("documents bash_allow's shape and additive-only behaviour", function()
     assert.is_truthy(readme:find("bash_allow", 1, true), "README must mention bash_allow")

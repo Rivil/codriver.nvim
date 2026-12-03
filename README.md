@@ -76,6 +76,15 @@ require("codriver").setup({
     -- track_selection = true,  -- Claude reading your selection depends on this
   },
 
+  -- Open Claude in a window of a tmux session instead of an in-editor pane,
+  -- e.g. on another monitor. Off when unset or false. `true` uses a session
+  -- named `codriver-<project dir basename>`, created detached if missing;
+  -- `{ session = "work" }` names one (no `.` or `:` — tmux rewrites both).
+  -- Replaces the terminal provider, so setting `terminal.provider` above as
+  -- well is an error. To link a Claude you start yourself in any other
+  -- terminal, run :CodriverAttachCmd and paste the command it copies.
+  -- tmux = true,
+
   -- Exempted from the read-only Bash allowlist by exact match only — never as
   -- a prefix, and never by any of the shell-substring games that would let a
   -- prefix match slip something else through. Lets navigator mode run your
@@ -90,12 +99,14 @@ require("codriver").setup({
   -- Extends the read-only Bash allowlist beyond its hardcoded defaults
   -- (command heads like `rg`/`git`/`ls`, and git subcommands like `status`).
   -- Additive only — this can never shrink or replace the built-in floor, only
-  -- add to it. Every entry must be a non-empty string, checked at setup()
-  -- time: a malformed value errors immediately naming the bad field, rather
+  -- add to it. A plain string applies in every project; a table is scoped to
+  -- its `projects`, matched like a test_commands.lua entry's (see below), and
+  -- `projects = {}` is malformed, never "everywhere". Checked at setup()
+  -- time: a malformed value errors immediately naming the bad entry, rather
   -- than failing silently inside the PreToolUse hook.
   bash_allow = {
-    heads = { "jq" },
-    git_subcommands = { "stash" },
+    heads = { "jq", { head = "make", projects = { "~/dev/codriver" } } },
+    git_subcommands = { "stash", { subcommand = "push", projects = { "~/dev/dross" } } },
   },
 
   -- A flat list of path-prefix strings. While navigator, an Edit/Write/
@@ -178,6 +189,7 @@ environment variables, port, or lockfile path by hand.
 | Command                                     | What it does                                            |
 | ------------------------------------------- | ------------------------------------------------------- |
 | `:CodriverStart` / `:CodriverStop`          | Open / tear down the session                            |
+| `:CodriverAttachCmd`                        | Copy a shell command that starts a linked Claude        |
 | `:CodriverStatus`                           | One line: listening, and whether Claude has connected   |
 | `:Codriver` / `:CodriverFocus`              | Toggle / smart-focus the Claude terminal                |
 | `:CodriverOpen` / `:CodriverClose`          | Show / hide the terminal window                         |
