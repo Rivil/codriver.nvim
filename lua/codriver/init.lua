@@ -132,8 +132,23 @@ local PREFLIGHT = {
   ClaudeCodeSelectModel = true,
 }
 
+---Load the test-commands file onto M.config and hand its entries to the state
+---record, which resolves them against the served project at every write.
+---Never raises: load_test_commands() turns a broken file into one ERROR.
+local function apply_test_commands()
+  load_test_commands(M.config)
+  state.set_test_commands(M.config.test_commands, M.config.test_commands_file)
+end
+
 ---Open a session, and say where it is.
-local function start_command()
+---@param reload boolean re-read the test-commands file first (reload_timing):
+---every :CodriverStart does, already running or not; auto_start does not,
+---because setup() read it a moment ago.
+local function start_session(reload)
+  if reload and M.config then
+    apply_test_commands()
+  end
+
   local result = session.start()
 
   if result.error then
@@ -165,6 +180,10 @@ local function start_command()
   end
 
   notify(line)
+end
+
+local function start_command()
+  start_session(true)
 end
 
 ---Shut the session down.
@@ -345,7 +364,7 @@ function M.setup(opts)
 
   -- Before the first publish below, and unable to raise: a broken file must
   -- not leave setup() half-done with no navigator record on disk (c-6).
-  load_test_commands(M.config)
+  apply_test_commands()
 
   -- A `setup()` re-run or plugin hot-reload resets this Lua module's
   -- in-memory role back to the "navigator" default even when a driver session
@@ -442,7 +461,7 @@ function M.setup(opts)
   -- Last, and only on request. Everything the session might notify about now
   -- has a `:Codriver*` command behind it.
   if resolved.codriver.auto_start then
-    start_command()
+    start_session(false)
   end
 
   return M
