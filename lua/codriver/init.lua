@@ -37,6 +37,7 @@ local session = require("codriver.session")
 local state = require("codriver.hook.state")
 local status = require("codriver.status")
 local tasks = require("codriver.tasks")
+local test_commands = require("codriver.test_commands")
 local winbar = require("codriver.winbar")
 
 ---Guards the role listener against a second `setup()` call registering a
@@ -59,6 +60,59 @@ end
 ---@param level integer|nil defaults to INFO
 local function notify(message, level)
   vim.notify(message, level or vim.log.levels.INFO)
+end
+
+---The test-commands file to read: the user's `test_commands_file` with a
+---leading `~/` expanded, or test_commands.default_path(). Read through
+---os.getenv for the same reason codriver.hook.state is: it is what a
+---`vim.env.X = …` assignment reaches inside Neovim, and the only environment
+---there is under busted.
+---@param override string|nil config.resolve() has already checked its shape
+---@return string|nil path nil when no path can be placed and nothing was asked for
+---@return string|nil err a `~/` override with no $HOME to expand it against
+local function test_commands_path(override)
+  local home = os.getenv("HOME")
+  if override == nil then
+    return test_commands.default_path({ XDG_CONFIG_HOME = os.getenv("XDG_CONFIG_HOME"), HOME = home })
+  end
+  if override:sub(1, 2) ~= "~/" then
+    return override
+  end
+  if type(home) ~= "string" or home:sub(1, 1) ~= "/" then
+    return override, override .. ": cannot expand ~ without an absolute $HOME"
+  end
+  return home:gsub("/+$", "") .. override:sub(2)
+end
+
+---Load the test-commands file onto `cfg`, the resolved codriver config:
+---`test_commands_file` becomes the path actually read, `test_commands` the
+---entries (opts.test_command merged in as a plain string entry, so it applies
+---in every project as it always has) and `test_commands_error` what stopped
+---the file loading, if anything.
+---
+---Never raises (locked: malformed_file). A broken file is one ERROR naming it
+---and contributes no entries; whoever calls this goes on to publish and
+---enforce with opts.test_command alone. A missing file is no file, and silent.
+---@param cfg table
+local function load_test_commands(cfg)
+  local path, err = test_commands_path(cfg.test_commands_file)
+  local entries = {}
+  if path and not err then
+    entries, err = test_commands.load(path)
+  end
+  if err then
+    entries = {}
+    notify("codriver: test commands file not loaded, none of its entries apply — " .. err, vim.log.levels.ERROR)
+  end
+
+  local single = cfg.test_command
+  if type(single) == "string" and single:match("%S") then
+    entries[#entries + 1] = single
+  end
+
+  cfg.test_commands_file = path
+  cfg.test_commands = entries
+  cfg.test_commands_error = err
 end
 
 ---Vendored commands whose handler opens a Claude terminal.
@@ -288,6 +342,10 @@ function M.setup(opts)
   -- read the resolved bash_allow directly — the state file is a channel to the
   -- hook subprocess, not the only place setup()'s output should live.
   M.config = resolved.codriver
+
+  -- Before the first publish below, and unable to raise: a broken file must
+  -- not leave setup() half-done with no navigator record on disk (c-6).
+  load_test_commands(M.config)
 
   -- A `setup()` re-run or plugin hot-reload resets this Lua module's
   -- in-memory role back to the "navigator" default even when a driver session

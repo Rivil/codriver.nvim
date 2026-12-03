@@ -27,6 +27,7 @@ local CODRIVER_KEYS = {
   auto_start = true,
   claudecode = true,
   test_command = true,
+  test_commands_file = true,
   bash_allow = true,
   write_allow = true,
   review_on_save = true,
@@ -36,6 +37,10 @@ local CODRIVER_KEYS = {
 ---@class CodriverOptions
 ---@field auto_start boolean Open a session when `setup()` runs.
 ---@field review_on_save boolean Auto-trigger a review request on save while navigator.
+---@field test_command string|nil The one test command allowed in every project.
+---@field test_commands_file string|nil Where the test-commands file is: the
+---user's override as given here; codriver.setup() replaces it with the path it
+---actually read, and adds the loaded `test_commands` and any `test_commands_error`.
 
 ---Codriver's own defaults.
 ---
@@ -275,6 +280,22 @@ function M.resolve(opts, channel)
     end
     test_command = opts.test_command
   end
+  -- Absolute or `~/` only. A relative path would be read from wherever Neovim
+  -- happens to stand — inside a repo, the very place a clone could allowlist
+  -- its own commands (locked: source_file).
+  local test_commands_file = nil
+  if opts.test_commands_file ~= nil then
+    local path = opts.test_commands_file
+    if type(path) ~= "string" or not (path:sub(1, 1) == "/" or path:sub(1, 2) == "~/") then
+      error(
+        ("codriver.config: test_commands_file must be an absolute path or start with ~/, got %s"):format(
+          vim.inspect(path)
+        ),
+        2
+      )
+    end
+    test_commands_file = path
+  end
   if opts.claudecode ~= nil and type(opts.claudecode) ~= "table" then
     error(("codriver.config: claudecode must be a table, got %s"):format(vim.inspect(opts.claudecode)), 2)
   end
@@ -344,6 +365,7 @@ function M.resolve(opts, channel)
       auto_start = auto_start,
       review_on_save = review_on_save,
       test_command = test_command,
+      test_commands_file = test_commands_file,
       bash_allow = bash_allow,
       write_allow = write_allow,
       keys = keys,
