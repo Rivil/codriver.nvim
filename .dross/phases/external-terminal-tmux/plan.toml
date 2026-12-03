@@ -34,20 +34,7 @@ Document `tmux`, the scoped bash_allow shape and :CodriverAttachCmd in the READM
 New argv-only wrapper over `tmux` with an injected runner and exepath, no vim.* at load, synchronous with a timeout. Provides: version probe/predicate (>= 3.0), default session name, socket path, ensure_session (`new-session -d`), launch_window (`new-window -P -F #{window_id} -c <dir> -e K=V…`, tagging @codriver_owner = <address>:<pid>), own_window (live lookup by owner token), select_window, kill_window, and attach_hint (`tmux -S <socket> attach -t =<session>`).
 """
   covers = ["c-1", "c-7", "c-10", "c-12"]
-  test_contract = [
-    "version: \"tmux 3.0\", \"tmux 3.7b\", \"tmux next-3.6\" are supported; \"tmux 2.9a\" is too_old with err containing \"2.9a\" and \"3.0\"; \"tmux master\" or \"\" gives an err quoting the raw string",
-    "exepath(\"tmux\") == \"\" returns {ok=false} with err naming \"tmux\" and \"PATH\", and the runner is never called",
-    "session_name(\"/w/my.proj:x\") == \"codriver-my_proj_x\"; a trailing slash is ignored; \"/w/café\" keeps its UTF-8 bytes; \"/\" yields a non-empty valid name",
-    "every -t target starts with \"=\" — a fake runner that prefix-matches \"codriver-foobar\" for \"-t codriver-foo\" fails the spec if `=` is dropped",
-    "new-session failing with \"duplicate session\" is treated as success (two Neovims racing to create)",
-    "launch argv carries `-c <dir>` verbatim and one `-e KEY=value` per entry; values with space, `'`, `\"`, `$`, `\\`, newline and \"ü\" arrive byte-equal; the Claude argv always has >= 2 elements (env prefix) — a bare {\"claude\"} fails the spec",
-    "launch_window sets @codriver_owner to the given address:pid token",
-    "-P -F output not matching ^@%d+$ returns an error result, never a raise",
-    "own_window over list-windows lines owned by A and B returns only A's id; with only B's window it returns nil",
-    "kill_window/select_window issue no argv when the window's @codriver_owner differs from the token, or when display-message reports the window gone",
-    "new-window exiting 1 with stderr \"boom\" returns {ok=false, err containing \"boom\"}; a runner timeout returns an error result, never a raise",
-    "attach_hint for socket \"/s/x y\" and session \"w\" yields a command that quotes the socket path and targets \"=w\"",
-  ]
+  test_contract = ["version: \"tmux 3.0\", \"tmux 3.7b\", \"tmux next-3.6\" are supported; \"tmux 2.9a\" is too_old with err containing \"2.9a\" and \"3.0\"; \"tmux master\" or \"\" gives an err quoting the raw string", "exepath(\"tmux\") == \"\" returns {ok=false} with err naming \"tmux\" and \"PATH\", and the runner is never called", "session_name(\"/w/my.proj:x\") == \"codriver-my_proj_x\"; a trailing slash is ignored; \"/w/café\" keeps its UTF-8 bytes; \"/\" yields a non-empty valid name", "every -t target starts with \"=\" — a fake runner that prefix-matches \"codriver-foobar\" for \"-t codriver-foo\" fails the spec if `=` is dropped", "new-session failing with \"duplicate session\" is treated as success (two Neovims racing to create)", "launch argv carries `-c <dir>` verbatim and one `-e KEY=value` per entry; values with space, `'`, `\"`, `$`, `\\`, newline and \"ü\" arrive byte-equal; the Claude argv always has >= 2 elements (env prefix) — a bare {\"claude\"} fails the spec", "launch_window sets @codriver_owner to the given address:pid token", "-P -F output not matching ^@%d+$ returns an error result, never a raise", "own_window over list-windows lines owned by A and B returns only A's id; with only B's window it returns nil", "kill_window/select_window issue no argv when the window's @codriver_owner differs from the token, or when display-message reports the window gone", "new-window exiting 1 with stderr \"boom\" returns {ok=false, err containing \"boom\"}; a runner timeout returns an error result, never a raise", "attach_hint for socket \"/s/x y\" and session \"w\" yields a command that quotes the socket path and targets \"=w\"", "launch_window given the vendored shell-string command `claude --resume --model x` passes it so the Claude process receives argv {\"--resume\",\"--model\",\"x\"} — treating the string as one program name fails this; the bare-path case still yields the >= 2-element env-prefixed argv", "own_window finds the owned window by its @codriver_owner tag across all sessions (list-windows -a), so a window whose session was renamed is still found — a lookup scoped to `-t =<session>` fails this"]
   status = "pending"
 
 [[task]]
@@ -55,21 +42,9 @@ New argv-only wrapper over `tmux` with an injected runner and exepath, no vim.* 
   wave = 1
   title = "Build and deliver the attach command"
   files = ["lua/codriver/attach.lua", "tests/codriver/attach_spec.lua"]
-  description = """
-New module. attach.env() mirrors the vendored get_claude_command_and_env: ENABLE_IDE_INTEGRATION, FORCE_CODE_TERMINAL, CLAUDE_CODE_SSE_PORT, claudecode.env including CODRIVER_*, loopback no_proxy/NO_PROXY.
-attach.command() emits one line `cd -- <dir> && env K=V … <terminal_cmd or claude>` with fish-safe quoting (`'` and `\\` kept outside single-quoted runs).
-attach.run(deps) calls ensure_server, writes the `+` register (unnamed when no clipboard) and echoes; deps injected.
-"""
+  description = "New module. attach.env() mirrors the vendored get_claude_command_and_env: ENABLE_IDE_INTEGRATION, FORCE_CODE_TERMINAL, CLAUDE_CODE_SSE_PORT, claudecode.env including CODRIVER_*, loopback no_proxy/NO_PROXY.\nattach.command() emits one line `cd -- <dir> && env K=V … <terminal_cmd or claude>` with fish-safe quoting (`'` and `\\` kept outside single-quoted runs); the terminal_cmd shell string is emitted as shell words, not quoted as one program name. A dir or env value containing a newline is refused with an error naming it (a one-line command cannot carry it in sh or fish).\nattach.run(deps) calls ensure_server, writes the `+` register (unnamed when no clipboard) and echoes; deps injected."
   covers = ["c-4", "c-10"]
-  test_contract = [
-    "quote() never leaves a backslash inside a single-quoted run — no `'[^']*\\\\[^']*'` match in output for a corpus of space, `'`, `\"`, `\\`, `$`, newline and non-ASCII values (fish-safe)",
-    "quote() round-trips `it's \"x\" $HOME \\ ü` and the empty string byte-equal through `sh -c 'printf %s …'`; the command is a single line",
-    "ensure_server returning an error: no register write, an ERROR notify, nothing echoed",
-    "has('clipboard') == 0 writes the unnamed register and leaves `+` untouched; == 1 delivers exactly { command } to a g:clipboard fake's copy[\"+\"]; the echo contains the command in both cases",
-    "CLAUDE_CODE_SSE_PORT is the port ensure_server just returned on a cold start, not nil",
-    "the cd target is state.serving(), not getcwd() after a `:cd` elsewhere",
-    "with claudecode.terminal_cmd set, the command runs it rather than a literal `claude`",
-  ]
+  test_contract = ["quote() never leaves a backslash inside a single-quoted run — no `'[^']*\\\\[^']*'` match in output for a corpus of space, `'`, `\"`, `\\`, `$` and non-ASCII values (fish-safe)", "quote() round-trips `it's \"x\" $HOME \\ ü` and the empty string byte-equal through `sh -c 'printf %s …'`; the command is a single line", "ensure_server returning an error: no register write, an ERROR notify, nothing echoed", "has('clipboard') == 0 writes the unnamed register and leaves `+` untouched; == 1 delivers exactly { command } to a g:clipboard fake's copy[\"+\"]; the echo contains the command in both cases", "CLAUDE_CODE_SSE_PORT is the port ensure_server just returned on a cold start, not nil", "the cd target is state.serving(), not getcwd() after a `:cd` elsewhere", "with claudecode.terminal_cmd = `claude --resume`, running the command under sh execs claude with argv {\"--resume\"} — quoting the whole string as one word (a program named \"claude --resume\") fails this", "a serving dir or env value containing a newline makes command() return an error naming that dir or key, and run() notifies ERROR and writes no register — a multi-line command in the register fails this"]
   status = "pending"
 
 [[task]]
@@ -114,17 +89,14 @@ New pure resolve(ctx, deps) with injected fs/env/platform. Returns ONE dir by pr
   id = "t-6"
   wave = 1
   title = "Sandbox tmux in the headless check harness"
-  files = ["tests/nvim/harness.lua", "tests/nvim/harness_selfcheck_check.lua"]
-  description = """
-sandbox() unsets TMUX/TMUX_PANE and points TMUX_TMPDIR into the sandbox. Adds harness.tmux(argv), kill-server at teardown, fake_claude(path, probe?) (records `pwd -P`, env and probe output, then sleeps without connecting), read_fake_claude, and tmux_shim(dir, {version, fail}) logging argv as JSON lines. Fixtures generated at runtime (tests/nvim holds only harness.lua and *_check.lua).
-"""
+  files = ["tests/nvim/harness.lua", "tests/nvim/harness_selfcheck_check.lua", "mise.toml", "mise.lock"]
+  description = "sandbox() unsets TMUX/TMUX_PANE and points TMUX_TMPDIR into the sandbox. Adds harness.tmux(argv), kill-server at teardown, fake_claude(path, probe?) (records `pwd -P`, env and probe output, then sleeps without connecting), read_fake_claude, and tmux_shim(dir, {version, fail}) logging argv as JSON lines. Fixtures generated at runtime (tests/nvim holds only harness.lua and *_check.lua).\nPin tmux (aqua:tmux/tmux-builds, >= 3.0) in mise.toml [tools] and refresh mise.lock, so `mise run test` provisions it; harness.require_tmux() fails a check with \"tmux >= 3.0 required\" rather than skipping."
   covers = []
-  test_contract = [
-    "selfcheck: after setup(), vim.env.TMUX is nil and harness.tmux({\"display\",\"-p\",\"#{socket_path}\"}) resolves inside sandbox_root — without TMUX_TMPDIR the socket lands in /tmp/tmux-UID and the check fails",
-    "selfcheck: a server started via harness.tmux does not survive teardown even when the check never called kill — has-session against the sandbox socket fails afterwards",
-    "selfcheck: fake_claude run with env values `a 'b' \"c\" $d \\ ü` and newline+\"ü\"+`$HOME`, from a cwd containing a space and a quote, reads both back byte-equal via read_fake_claude",
-  ]
+  test_contract = ["selfcheck: after setup(), vim.env.TMUX is nil and harness.tmux({\"display\",\"-p\",\"#{socket_path}\"}) resolves inside sandbox_root — without TMUX_TMPDIR the socket lands in /tmp/tmux-UID and the check fails", "selfcheck: a server started via harness.tmux does not survive teardown even when the check never called kill — has-session against the sandbox socket fails afterwards", "selfcheck: fake_claude run with env values `a 'b' \"c\" $d \\ ü` and newline+\"ü\"+`$HOME`, from a cwd containing a space and a quote, reads both back byte-equal via read_fake_claude", "harness.require_tmux() with PATH lacking tmux, or a shim reporting \"tmux 2.9a\", fails the check with a message containing \"tmux >= 3.0 required\" — a check that returns success (silent skip) fails this selfcheck", "mise.toml [tools] pins tmux and mise.lock carries its resolved entry — `mise ls --current tmux` inside the repo reports a version >= 3.0"]
   status = "pending"
+
+  [[task.preconditions]]
+    run = "tmux -V | grep -Eq 'tmux (next-)?([3-9]|[1-9][0-9])\\.'"
 
 [[task]]
   id = "t-7"
@@ -136,16 +108,7 @@ sandbox() unsets TMUX/TMUX_PANE and points TMUX_TMPDIR into the sandbox. Adds ha
 New vendored-shape custom provider (7 functions) over codriver.tmux. Ownership is a live lookup by @codriver_owner = this Neovim's address:pid; no in-memory window id is trusted. open/ensure_visible/simple_toggle never launch while an owned window lives; focus_toggle selects it; close kills only it. Failures notify ERROR and are saved for take_error(), never raised. cwd is state.serving().
 """
   covers = ["c-3", "c-6", "c-12"]
-  test_contract = [
-    "is_available() returns true even when tmux is missing or too old — otherwise vendored get_provider falls back to a native pane, which c-6 forbids",
-    "open() x5 with an owned window alive logs exactly one new-window argv in the fake runner",
-    "after package.loaded[\"codriver.tmux_provider\"] = nil and a re-require, open/simple_toggle/focus_toggle with an owned window present issue select-window and zero new-window",
-    "a window carrying another owner token (same-named window, or a recycled @id after a tmux server restart) is never selected or killed; open launches exactly one window tagged with this token",
-    "ensure_visible() never launches; simple_toggle() never kills (the vendored external provider's toggle does)",
-    "once the window is reported gone, the next open() launches exactly one new window",
-    "tmux missing / too old / new-window non-zero: open() does not raise, notifies ERROR, take_error() names the cause and \":CodriverAttachCmd\", get_active_bufnr() returns nil, and no vendored native module is required",
-    "serving nil gives an error and no launch; serving \"/p\" with effective_config.cwd \"/x\" launches with `-c /p`",
-  ]
+  test_contract = ["is_available() returns true even when tmux is missing or too old — otherwise vendored get_provider falls back to a native pane, which c-6 forbids", "open() x5 with an owned window alive logs exactly one new-window argv in the fake runner", "after package.loaded[\"codriver.tmux_provider\"] = nil and a re-require, open/simple_toggle/focus_toggle with an owned window present issue select-window and zero new-window", "a window carrying another owner token (same-named window, or a recycled @id after a tmux server restart) is never selected or killed; open launches exactly one window tagged with this token", "ensure_visible() never launches; simple_toggle() never kills (the vendored external provider's toggle does)", "once the window is reported gone, the next open() launches exactly one new window", "tmux missing / too old / new-window non-zero: open() does not raise, notifies ERROR, take_error() names the cause and \":CodriverAttachCmd\", get_active_bufnr() returns nil, and no vendored native module is required", "serving nil gives an error and no launch; serving \"/p\" with effective_config.cwd \"/x\" launches with `-c /p`", "with an owned window whose session was renamed after launch, open() issues zero new-window and selects that window — ownership resolved through the session name fails this"]
   status = "pending"
 
   [[task.preconditions]]
@@ -172,20 +135,12 @@ At every state write, resolve scoped bash_allow entries against the served proje
 [[task]]
   id = "t-9"
   wave = 2
-  depends_on = ["t-5"]
+  depends_on = ["t-4", "t-5"]
   title = "Wire memory resolver into hook and prompt"
   files = ["lua/codriver/hook/live.lua", "lua/codriver/hook/decision.lua", "lua/codriver/hook/prompt_context.lua", "tests/nvim/enforcement_memory_check.lua", "tests/nvim/navigator_parity_check.lua"]
-  description = """
-live.ctx() computes ctx.memory_dir via memory_dir.resolve with real fs deps, keeping the decision core pure. decision.writable_roots and prompt_context.shown_path (which today re-derives via decision.memory_dir(transcript_path)) consume ctx.memory_dir. The existing symlinked-out/dangling memory rejection stays. Shares decision.lua with t-4 (sequencing only).
-"""
+  description = "live.ctx() computes ctx.memory_dir via memory_dir.resolve with real fs deps, keeping the decision core pure. decision.writable_roots and prompt_context.shown_path (which today re-derives via decision.memory_dir(transcript_path)) consume ctx.memory_dir. The existing symlinked-out/dangling memory rejection stays.\nnavigator-writes' locked memory_dir_source (\"codriver does not re-derive Claude's slug\") is superseded by c-8: rewrite the comments in decision.lua and live.lua that cite it as locked so they name c-8 and the precedence order instead."
   covers = ["c-8"]
-  test_contract = [
-    "enforcement_memory_check: sandbox $CLAUDE_CONFIG_DIR/settings.json autoMemoryDirectory = <sandbox>/mem — a navigator Write to <sandbox>/mem/note.md through the real hook is allowed",
-    "the same value only in <project>/.claude/settings.local.json — the Write is denied and the file does not exist afterwards",
-    "Claude started in <repo>/sub (git root <repo>): Write to projects/<slug(repo)>/memory/x.md allowed; projects/<slug(other)>/memory refused; projects/<slug(repo/sub)>/memory is no longer the allowance",
-    "the existing \"memory/ symlinked out of its parent gets no allowance\" assertion stays red when that guard in decision.lua is removed",
-    "navigator_parity_check: the prompt context lists exactly the memory dir decide() allows — it fails if shown_path still re-derives the dir from transcript_path",
-  ]
+  test_contract = ["enforcement_memory_check: sandbox $CLAUDE_CONFIG_DIR/settings.json autoMemoryDirectory = <sandbox>/mem — a navigator Write to <sandbox>/mem/note.md through the real hook is allowed", "the same value only in <project>/.claude/settings.local.json — the Write is denied and the file does not exist afterwards", "Claude started in <repo>/sub (git root <repo>): Write to projects/<slug(repo)>/memory/x.md allowed; projects/<slug(other)>/memory refused; projects/<slug(repo/sub)>/memory is no longer the allowance", "the existing \"memory/ symlinked out of its parent gets no allowance\" assertion stays red when that guard in decision.lua is removed", "navigator_parity_check: the prompt context lists exactly the memory dir decide() allows — it fails if shown_path still re-derives the dir from transcript_path", "`grep -n \"locked: memory_dir_source\" lua/codriver/hook/decision.lua lua/codriver/hook/live.lua` finds nothing after the task — a stale \"locked\" citation fails this"]
   status = "pending"
 
 [[task]]
@@ -198,13 +153,7 @@ live.ctx() computes ctx.memory_dir via memory_dir.resolve with real fs deps, kee
 Replace check_terminal_provider with a "Claude opens in" report: the in-editor provider, or the tmux session name plus server socket path and tmux.attach_hint. With tmux configured, OK/ERROR comes from tmux.version(). check_bash_allowlist lists scoped entries with their projects instead of feeding tables to sorted_keys.
 """
   covers = ["c-7", "c-9"]
-  test_contract = [
-    "tmux unset: output contains \"in-editor\" and the configured provider name, and no tmux line",
-    "tmux = { session = \"w\" } with a shim printing \"tmux 3.4\": an OK line containing \"tmux\", \"3.4\", \"w\", the server socket path and the `attach -t =w` hint; tmux = true names `codriver-<basename>`",
-    "shim \"tmux 3.0\" is OK; \"tmux 2.9a\" is an ERROR containing \"2.9a\" and \"3.0\"; no tmux on PATH is an ERROR naming \"tmux\" and \"PATH\"",
-    "health and :CodriverStart share tmux.version — a version health errors on also fails start",
-    "bash_allow.heads with { head = \"make\", projects = { \"/p\" } }: `:checkhealth codriver` completes without a Lua error (today sorted_keys table.sorts tables) and lists \"make\" with \"/p\"",
-  ]
+  test_contract = ["tmux unset, provider \"native\" or \"snacks\": output says Claude opens in-editor and names the provider, with no tmux line; provider \"external\": output says an external terminal, never \"in-editor\"", "tmux = { session = \"w\" } with a shim printing \"tmux 3.4\": an OK line containing \"tmux\", \"3.4\", \"w\", the server socket path and the `attach -t =w` hint; tmux = true names `codriver-<basename>`", "shim \"tmux 3.0\" is OK; \"tmux 2.9a\" is an ERROR containing \"2.9a\" and \"3.0\"; no tmux on PATH is an ERROR naming \"tmux\" and \"PATH\"", "provider \"snacks\" with snacks not installed still reports today's \"snacks not installed\" error — a rewrite that drops the existing provider-availability check fails this", "bash_allow.heads with { head = \"make\", projects = { \"/p\" } }: `:checkhealth codriver` completes without a Lua error (today sorted_keys table.sorts tables) and lists \"make\" with \"/p\""]
   status = "pending"
 
 [[task]]
@@ -217,15 +166,7 @@ Replace check_terminal_provider with a "Claude opens in" report: the in-editor p
 When config.tmux is set, setup() injects tmux_provider as resolved.claudecode.terminal.provider. session.start keeps its pcall(terminal.open), then turns take_error() into terminal_error; on success its result line carries the session name and tmux.attach_hint. session.stop and VimLeavePre kill the owned window synchronously. Registers :CodriverAttachCmd -> attach.run.
 """
   covers = ["c-4", "c-6", "c-11"]
-  test_contract = [
-    "tmux_wiring_check, shim reporting \"tmux 2.9a\": the :CodriverStart line contains \"2.9a\" and \":CodriverAttachCmd\", snapshot().listening stays true, and no buffer has buftype=terminal",
-    "PATH without tmux: the line names \"tmux\" and \":CodriverAttachCmd\"; a following :CodriverAdd <file> (the unconnected send_at_mention terminal.open() path) opens no terminal buffer and raises no Lua error",
-    "shim new-window exits 1 with stderr \"boom\": \"boom\" appears in the start line",
-    "successful start with the shim: the :CodriverStart line contains the session name and the `attach -t =<session>` hint",
-    ":CodriverStop logs `kill-window` for the owned @id in the shim log; a child nvim's exit (VimLeavePre) logs `kill-window` before the process ends",
-    "tmux unset: the shim log stays empty across :CodriverStart/:CodriverAdd/:CodriverStop; a user custom provider receives open() with split_side \"left\"; terminal_env_check's recording provider still receives exactly one open on :CodriverStart (c-11 runtime half)",
-    ":CodriverAttachCmd exists after setup() and dispatches to attach.run",
-  ]
+  test_contract = ["tmux_wiring_check, shim reporting \"tmux 2.9a\": the :CodriverStart line contains \"2.9a\" and \":CodriverAttachCmd\", snapshot().listening stays true, and no buffer has buftype=terminal", "PATH without tmux: the line names \"tmux\" and \":CodriverAttachCmd\"; a following :CodriverAdd <file> (the unconnected send_at_mention terminal.open() path) opens no terminal buffer and raises no Lua error", "shim new-window exits 1 with stderr \"boom\": \"boom\" appears in the start line", "successful start with the shim: the :CodriverStart line contains the session name and the `attach -t =<session>` hint", ":CodriverStop logs `kill-window` for the owned @id in the shim log; a child nvim's exit (VimLeavePre) logs `kill-window` before the process ends", "tmux unset: the shim log stays empty across :CodriverStart/:CodriverAdd/:CodriverStop; a user custom provider receives open() with split_side \"left\"; terminal_env_check's recording provider still receives exactly one open on :CodriverStart (c-11 runtime half)", ":CodriverAttachCmd exists after setup() and dispatches to attach.run", "health and :CodriverStart share tmux.version: with a shim reporting \"tmux 2.9a\", `:checkhealth codriver` reports an ERROR and :CodriverStart's line names \"2.9a\" — a start path with its own version parse that accepts 2.9a fails this"]
   status = "pending"
 
   [[task.preconditions]]
@@ -286,13 +227,8 @@ Real tmux with a fake_claude that never connects. Reuse: hammer the commands whi
 From a cold Neovim (no server) run :CodriverAttachCmd, then execute the register contents under sh, bash and zsh (fish when present) in a hostile project dir, with fake_claude as `claude`.
 """
   covers = ["c-4", "c-10"]
-  test_contract = [
-    "the server is listening after the command; headless (no clipboard), the unnamed register holds the command and its CLAUDE_CODE_SSE_PORT == snapshot().port",
-    "for each shell, run from an unrelated cwd: the recorded `pwd -P` == realpath(`it's \"q\" $x ü`), and CLAUDE_CODE_SSE_PORT, ENABLE_IDE_INTEGRATION, CODRIVER_STATE_FILE, CODRIVER_NVIM_ADDRESS and a claudecode.env value `a 'b' \"c\" $d \\ ü` are byte-equal to Neovim's",
-    "drift: the attach env equals, key for key, the env a recording provider receives from vendored terminal.open() with tmux unset, including loopback no_proxy and FORCE_CODE_TERMINAL — attach omitting a key fails this",
-    "the hook run with the captured env decides as linked, with no UNLINKED_NOTE",
-  ]
+  test_contract = ["the server is listening after the command; headless (no clipboard), the unnamed register holds the command and its CLAUDE_CODE_SSE_PORT == snapshot().port", "for each shell, run from an unrelated cwd: the recorded `pwd -P` == realpath(`it's \"q\" $x ü`), and CLAUDE_CODE_SSE_PORT, ENABLE_IDE_INTEGRATION, CODRIVER_STATE_FILE, CODRIVER_NVIM_ADDRESS and a claudecode.env value `a 'b' \"c\" $d \\ ü` are byte-equal to Neovim's", "drift: the attach env equals, key for key, the env a recording provider receives from vendored terminal.open() with tmux unset, including loopback no_proxy and FORCE_CODE_TERMINAL — attach omitting a key fails this", "the hook run with the captured env decides as linked, with no UNLINKED_NOTE", "sh and bash are required (the check fails naming the missing shell); zsh and fish each run when on PATH and are logged as skipped otherwise — a check that silently passes with no shell executed fails this"]
   status = "pending"
 
   [[task.preconditions]]
-    run = "command -v sh && command -v bash"
+    run = "command -v sh && command -v bash && command -v zsh"
