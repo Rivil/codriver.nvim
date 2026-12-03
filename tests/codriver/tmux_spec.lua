@@ -144,7 +144,38 @@ describe("codriver.tmux", function()
       assert.truthy(v.err:find("3.0", 1, true))
     end)
 
-    for _, raw in ipairs({ "tmux master", "" }) do
+    for raw, want in pairs({ ["tmux 3.5-rc"] = { 3, 5 }, ["tmux 3.0-rc5"] = { 3, 0 } }) do
+      it(("supports the release candidate %q, compared on its major.minor"):format(raw), function()
+        local v = tmux.parse_version(raw .. "\n")
+        assert.is_true(v.ok, v.err)
+        assert.are.same(want, { v.major, v.minor })
+      end)
+    end
+
+    it("reports the 2.9-rc release candidate as too old, naming 3.0", function()
+      local v = tmux.parse_version("tmux 2.9-rc\n")
+      assert.is_false(v.ok)
+      assert.are.equal("too_old", v.reason)
+      assert.truthy(v.err:find("3.0", 1, true), v.err)
+    end)
+
+    for _, raw in ipairs({ "tmux openbsd-7.4", "tmux openbsd-6.7" }) do
+      it(("supports OpenBSD's base tmux %q"):format(raw), function()
+        local v = tmux.parse_version(raw .. "\n")
+        assert.is_true(v.ok, v.err)
+        assert.are.equal(raw:match("openbsd%-.*"), v.version)
+      end)
+    end
+
+    it("reads OpenBSD's number as its release, so openbsd-6.6 is too old", function()
+      local v = tmux.parse_version("tmux openbsd-6.6\n")
+      assert.is_false(v.ok)
+      assert.are.equal("too_old", v.reason)
+      assert.truthy(v.err:find("openbsd-6.6", 1, true), v.err)
+      assert.truthy(v.err:find("3.0", 1, true), v.err)
+    end)
+
+    for _, raw in ipairs({ "tmux master", "", "tmux 3" }) do
       it(("quotes an unreadable version %q in its error"):format(raw), function()
         local f = fake({
           ["-V"] = function()

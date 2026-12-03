@@ -71,16 +71,56 @@ local function trim(s)
   return ((s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+---OpenBSD's base tmux reports the OpenBSD release (`tmux openbsd-7.4`), not its
+---own. 6.7 is the first release whose base tmux is >= 3.0.
+M.OPENBSD_MIN_MAJOR = 6
+M.OPENBSD_MIN_MINOR = 7
+
+---@param major integer
+---@param minor integer
+---@param min_major integer
+---@param min_minor integer
+---@return boolean
+local function older(major, minor, min_major, min_minor)
+  return major < min_major or (major == min_major and minor < min_minor)
+end
+
+---@param version string
+---@return table
+local function too_old(version)
+  return {
+    ok = false,
+    reason = "too_old",
+    version = version,
+    err = ("tmux %s is too old: codriver needs tmux >= %s"):format(version, M.MIN_VERSION),
+  }
+end
+
 ---Parse `tmux -V` output.
 ---
----Accepts `tmux 3.4`, `tmux 3.7b` and development builds like `tmux next-3.6`.
----Anything without a `<major>.<minor>` (e.g. `tmux master`, a distro string, or
----nothing at all) is unparsed, never guessed at.
+---Accepts `tmux 3.4`, `tmux 3.7b`, release candidates like `tmux 3.5-rc` or
+---`tmux 3.0-rc5` (compared on their `<major>.<minor>`), development builds like
+---`tmux next-3.6`, and OpenBSD's base tmux, `tmux openbsd-7.4`, whose number is
+---the OpenBSD release: it is checked against OPENBSD_MIN_*, and carries no
+---tmux major/minor. Anything else (e.g. `tmux master`, `tmux 3`, or nothing at
+---all) is unparsed, never guessed at.
 ---@param raw string|nil
 ---@return { ok: boolean, version: string|nil, major: integer|nil, minor: integer|nil, reason: string|nil, err: string|nil }
 function M.parse_version(raw)
   local text = trim(raw)
-  local version = text:match("^tmux%s+next%-(%d+%.%d+%a*)$") or text:match("^tmux%s+(%d+%.%d+%a*)$")
+
+  local openbsd = text:match("^tmux%s+(openbsd%-%d+%.%d+)$")
+  if openbsd then
+    local major, minor = openbsd:match("(%d+)%.(%d+)$")
+    if older(tonumber(major), tonumber(minor), M.OPENBSD_MIN_MAJOR, M.OPENBSD_MIN_MINOR) then
+      return too_old(openbsd)
+    end
+    return { ok = true, version = openbsd }
+  end
+
+  local version = text:match("^tmux%s+next%-(%d+%.%d+%a*)$")
+    or text:match("^tmux%s+(%d+%.%d+%a*)$")
+    or text:match("^tmux%s+(%d+%.%d+%a*%-%w+)$")
   if not version then
     return {
       ok = false,
@@ -91,15 +131,10 @@ function M.parse_version(raw)
 
   local major, minor = version:match("^(%d+)%.(%d+)")
   major, minor = tonumber(major), tonumber(minor)
-  if major < M.MIN_MAJOR or (major == M.MIN_MAJOR and minor < M.MIN_MINOR) then
-    return {
-      ok = false,
-      reason = "too_old",
-      version = version,
-      major = major,
-      minor = minor,
-      err = ("tmux %s is too old: codriver needs tmux >= %s"):format(version, M.MIN_VERSION),
-    }
+  if older(major, minor, M.MIN_MAJOR, M.MIN_MINOR) then
+    local result = too_old(version)
+    result.major, result.minor = major, minor
+    return result
   end
 
   return { ok = true, version = version, major = major, minor = minor }
