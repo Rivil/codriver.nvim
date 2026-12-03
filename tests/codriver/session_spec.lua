@@ -8,6 +8,13 @@ local LOCKFILE = VENDOR .. ".lockfile"
 local SELECTION = VENDOR .. ".selection"
 local CLAUDE_SETTINGS = "codriver.hook.claude_settings"
 local HOOK_STATE = "codriver.hook.state"
+local TMUX_PROVIDER = "codriver.tmux_provider"
+local TMUX = "codriver.tmux"
+
+---Every module this spec swaps for a fake. Restored by iterating these names,
+---not `pairs(saved)`: a module that was never loaded has no key in `saved`, so
+---pairs() would leave its fake in package.loaded for every later spec.
+local FAKED = { VENDOR, TERMINAL, LOCKFILE, SELECTION, CLAUDE_SETTINGS, HOOK_STATE, TMUX_PROVIDER, TMUX }
 
 local LOCK_DIR = "/tmp/codriver-session-spec/ide"
 local CWD = "/tmp/codriver-session-spec/project"
@@ -113,22 +120,68 @@ local function fake_claude_settings()
   return fake
 end
 
----Records every project directory set_serving() is handed, in order. Kept
----out of the shared `events` log: the arming specs above assert that log
----exactly, and what they pin is hook-before-server, not this.
+---Records every project directory set_serving() is handed, in order, in
+---`served`. Kept out of the shared `events` log: the arming specs above assert
+---that log exactly, and what they pin is hook-before-server, not this.
+---`serving()` answers with the last one, as the real record does.
 local function fake_hook_state()
-  local fake = { cleared = 0, serving = {} }
+  local fake = { cleared = 0, served = {} }
   fake.clear = function()
     fake.cleared = fake.cleared + 1
   end
   fake.set_serving = function(dir)
-    table.insert(fake.serving, dir)
+    table.insert(fake.served, dir)
+  end
+  fake.serving = function()
+    return fake.served[#fake.served]
+  end
+  return fake
+end
+
+---codriver.tmux_provider's surface as session uses it. Like the real one it
+---never raises: `fail_with` is what the next open() keeps for take_error(),
+---and `close_error` what close() keeps. close() goes into the shared `events`
+---log, because killing the window after the server is down is the contract.
+local function fake_tmux_provider()
+  local fake = { kept = nil, taken = 0, closed = 0, close_error = nil }
+  fake.take_error = function()
+    fake.taken = fake.taken + 1
+    local err = fake.kept
+    fake.kept = nil
+    return err
+  end
+  fake.session_for = function(dir)
+    return "codriver-" .. dir:match("([^/]*)$")
+  end
+  fake.close = function()
+    fake.closed = fake.closed + 1
+    table.insert(events, "tmux.close")
+    fake.kept = fake.close_error
+  end
+  return fake
+end
+
+---codriver.tmux's client and attach_hint. `socket` is what socket_path()
+---answers; every session it is asked about is kept in `asked`.
+local function fake_tmux()
+  local fake = { socket = { ok = true, socket = "/sock/default" }, asked = {}, clients = 0 }
+  fake.new = function()
+    fake.clients = fake.clients + 1
+    return {
+      socket_path = function(_, name)
+        table.insert(fake.asked, name)
+        return fake.socket
+      end,
+    }
+  end
+  fake.attach_hint = function(socket, name)
+    return ("tmux -S %s attach -t =%s"):format(socket, name)
   end
   return fake
 end
 
 describe("codriver.session", function()
-  local vendor, terminal, selection, claude_settings, hook_state, saved, readable, cwd
+  local vendor, terminal, selection, claude_settings, hook_state, tmux_provider, tmux, saved, readable, cwd
 
   before_each(function()
     session._reset()
@@ -137,9 +190,10 @@ describe("codriver.session", function()
     cwd = CWD
     vendor, terminal, selection = fake_vendor(), fake_terminal(), fake_selection()
     claude_settings, hook_state = fake_claude_settings(), fake_hook_state()
+    tmux_provider, tmux = fake_tmux_provider(), fake_tmux()
 
     saved = {}
-    for _, name in ipairs({ VENDOR, TERMINAL, LOCKFILE, SELECTION, CLAUDE_SETTINGS, HOOK_STATE }) do
+    for _, name in ipairs(FAKED) do
       saved[name] = package.loaded[name]
     end
     package.loaded[VENDOR] = vendor
@@ -148,6 +202,8 @@ describe("codriver.session", function()
     package.loaded[SELECTION] = selection
     package.loaded[CLAUDE_SETTINGS] = claude_settings
     package.loaded[HOOK_STATE] = hook_state
+    package.loaded[TMUX_PROVIDER] = tmux_provider
+    package.loaded[TMUX] = tmux
 
     -- Spec-local, not a growth of tests/busted_setup.lua's shared stub:
     -- snapshot() asks the filesystem one question and this answers it;
@@ -175,8 +231,8 @@ describe("codriver.session", function()
   end)
 
   after_each(function()
-    for name, module in pairs(saved) do
-      package.loaded[name] = module
+    for _, name in ipairs(FAKED) do
+      package.loaded[name] = saved[name]
     end
     _G.vim.fn = nil
     _G.reset_vim_stub()
@@ -469,7 +525,7 @@ describe("codriver.session", function()
     it("names the armed directory when the server goes from stopped to started", function()
       session.ensure_server()
 
-      assert.are.same({ CWD }, hook_state.serving)
+      assert.are.same({ CWD }, hook_state.served)
       assert.are.equal(
         CWD .. "/.claude/settings.local.json",
         claude_settings.installs[1].path,
@@ -480,7 +536,7 @@ describe("codriver.session", function()
     it("does so through start() as well, once", function()
       session.start()
 
-      assert.are.same({ CWD }, hook_state.serving)
+      assert.are.same({ CWD }, hook_state.served)
     end)
 
     it("is never called on a failed start", function()
@@ -488,7 +544,7 @@ describe("codriver.session", function()
 
       session.ensure_server()
 
-      assert.are.same({}, hook_state.serving, "no server, so no session for an unlinked Claude to inherit")
+      assert.are.same({}, hook_state.served, "no server, so no session for an unlinked Claude to inherit")
     end)
 
     it("is never called when the session is already running", function()
@@ -497,7 +553,7 @@ describe("codriver.session", function()
       local again = session.ensure_server()
 
       assert.is_true(again.already_running)
-      assert.are.same({ CWD }, hook_state.serving)
+      assert.are.same({ CWD }, hook_state.served)
     end)
 
     it("keeps the original directory when an already-running ensure_server() re-arms elsewhere", function()
@@ -507,7 +563,7 @@ describe("codriver.session", function()
       session.ensure_server()
 
       assert.are.equal(cwd .. "/.claude/settings.local.json", claude_settings.installs[4].path, "arm() did re-run")
-      assert.are.same({ CWD }, hook_state.serving, "the project is fixed for the session — no :cd republish")
+      assert.are.same({ CWD }, hook_state.served, "the project is fixed for the session — no :cd republish")
     end)
 
     it("is never called by stop()", function()
@@ -516,7 +572,7 @@ describe("codriver.session", function()
       session.stop()
       session.stop()
 
-      assert.are.same({ CWD }, hook_state.serving)
+      assert.are.same({ CWD }, hook_state.served)
       assert.are.equal(1, hook_state.cleared, "stop() disarms through clear(), not set_serving(nil)")
     end)
 
@@ -527,7 +583,132 @@ describe("codriver.session", function()
 
       session.ensure_server()
 
-      assert.are.same({ CWD, cwd }, hook_state.serving, "a restart republishes, naming the dir it re-armed")
+      assert.are.same({ CWD, cwd }, hook_state.served, "a restart republishes, naming the dir it re-armed")
+    end)
+  end)
+
+  describe("tmux", function()
+    -- codriver.tmux_provider never raises, so a pcall around terminal.open
+    -- alone would report every failed tmux launch as a clean start (c-6).
+
+    local TOO_OLD = "tmux 2.9a is too old: codriver needs tmux >= 3.0 — run :CodriverAttachCmd to start Claude"
+
+    it("turns the provider's kept failure into terminal_error and leaves the server up", function()
+      terminal.open = function()
+        tmux_provider.kept = TOO_OLD
+      end
+
+      local result = session.start({ tmux = true })
+
+      assert.is_true(result.started, "no Claude terminal is not no session")
+      assert.are.equal(TOO_OLD, result.terminal_error)
+      assert.is_nil(result.tmux, "no window to attach to")
+      assert.is_nil(tmux_provider.kept, "read back out, never left for a later call to pick up")
+      assert.are.same({}, tmux.asked, "no attach hint is looked up for a window that never opened")
+      assert.are.equal(0, vendor.calls.stop)
+    end)
+
+    it("names the session Claude opened in and the command that attaches to it", function()
+      local result = session.start({ tmux = true })
+
+      assert.is_nil(result.terminal_error)
+      assert.are.same({
+        session = "codriver-project",
+        attach_hint = "tmux -S /sock/default attach -t =codriver-project",
+      }, result.tmux)
+      assert.are.same({ "codriver-project" }, tmux.asked, "the served project's session, asked once")
+    end)
+
+    it("still names the session when tmux cannot report its server", function()
+      tmux.socket = { ok = false, err = "tmux display-message failed: boom" }
+
+      local result = session.start({ tmux = true })
+
+      assert.is_nil(result.terminal_error, "Claude did open; only the hint is missing")
+      assert.are.equal("codriver-project", result.tmux.session)
+      assert.is_nil(result.tmux.attach_hint)
+      assert.are.equal("tmux display-message failed: boom", result.tmux.err)
+    end)
+
+    it("reports a raised open() over a kept failure, and still drains the kept one", function()
+      terminal.open = function()
+        tmux_provider.kept = TOO_OLD
+        error("provider exploded")
+      end
+
+      local result = session.start({ tmux = true })
+
+      assert.is_truthy(result.terminal_error:find("provider exploded", 1, true))
+      assert.is_nil(tmux_provider.kept)
+    end)
+
+    it("opens no terminal and asks nothing of tmux when the server could not bind", function()
+      vendor.start_error = "port unavailable"
+
+      local result = session.start({ tmux = true })
+
+      assert.are.equal("port unavailable", result.error)
+      assert.are.equal(0, terminal.opened)
+      assert.are.equal(0, tmux.clients)
+    end)
+
+    it("kills the owned window on stop, after the server is down", function()
+      session.start({ tmux = true })
+      events = {}
+
+      local result = session.stop({ tmux = true })
+
+      assert.is_true(result.stopped)
+      assert.are.same({ "vendor.stop", "tmux.close" }, events)
+      assert.is_nil(result.terminal_error)
+    end)
+
+    it("carries a failed kill in the stop result, the session still stopped", function()
+      session.start({ tmux = true })
+      tmux_provider.close_error = "tmux kill-window failed: boom"
+
+      local result = session.stop({ tmux = true })
+
+      assert.is_true(result.stopped)
+      assert.are.equal("tmux kill-window failed: boom", result.terminal_error)
+      assert.is_nil(tmux_provider.kept, "drained")
+    end)
+
+    it("leaves the window alone when there was nothing to stop, or the stop failed", function()
+      session.stop({ tmux = true })
+      assert.are.equal(0, tmux_provider.closed, "nothing running")
+
+      session.start({ tmux = true })
+      vendor.stop_error = "server would not close"
+      local result = session.stop({ tmux = true })
+
+      assert.is_false(result.stopped)
+      assert.are.equal(0, tmux_provider.closed, "a session that is still up keeps its Claude")
+    end)
+
+    it("kill_tmux_window closes through the provider and returns what it kept", function()
+      tmux_provider.close_error = "tmux list-windows failed: denied"
+
+      assert.are.equal("tmux list-windows failed: denied", session.kill_tmux_window())
+      assert.are.equal(1, tmux_provider.closed)
+
+      tmux_provider.close_error = nil
+      assert.is_nil(session.kill_tmux_window(), "a clean close returns no error")
+      assert.are.equal(2, tmux_provider.closed)
+    end)
+
+    it("never touches the provider or tmux without the option (c-11)", function()
+      tmux_provider.kept = "stale failure that is not this session's"
+
+      local started = session.start()
+      local stopped = session.stop()
+
+      assert.is_nil(started.terminal_error)
+      assert.is_nil(started.tmux)
+      assert.is_nil(stopped.terminal_error)
+      assert.are.equal(0, tmux_provider.taken)
+      assert.are.equal(0, tmux_provider.closed)
+      assert.are.equal(0, tmux.clients)
     end)
   end)
 

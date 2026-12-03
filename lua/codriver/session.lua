@@ -18,8 +18,18 @@
 --- it here would make that opt-out inert and strand `ClaudeCodeSelection`
 --- autocmds past `:CodriverStop`. The wrapper's whole job is to leave that
 --- alone.
+---
+--- With `tmux` configured, Claude's terminal is codriver.tmux_provider's window
+--- rather than an in-editor pane. `start()` and `stop()` are told so through
+--- `opts.tmux`: the provider never raises, so its failure has to be read back
+--- out of it (take_error) to reach the result, and its window outlives the
+--- server unless `stop()` kills it (locked: window_lifetime). Without `tmux`
+--- neither path makes a single tmux call (c-11).
 
 local M = {}
+
+---@class CodriverSessionOptions
+---@field tmux boolean|nil Claude's terminal is codriver.tmux_provider's window.
 
 ---Reached at call time, never at module load, same as `vendor()` below: an
 ---eager top-level require would bind these before a spec's `before_each` can
@@ -43,6 +53,18 @@ end
 ---@return table
 local function vendor()
   return require("codriver.vendor.claudecode")
+end
+
+---Reached at call time, like the others above, so a spec can fake them — and
+---only ever reached with `tmux` configured.
+---@return table
+local function tmux_provider()
+  return require("codriver.tmux_provider")
+end
+
+---@return table
+local function tmux()
+  return require("codriver.tmux")
 end
 
 ---Absolute path to codriver's own plugin root — three levels up from this
@@ -137,6 +159,12 @@ end
 ---@field port integer|nil The port the server is listening on.
 ---@field error string|nil Why the server could not be started.
 ---@field terminal_error string|nil Why the terminal could not be opened, if it could not.
+---@field tmux CodriverTmuxWindowInfo|nil Where Claude's tmux window is, when it opened in one.
+
+---@class CodriverTmuxWindowInfo
+---@field session string The tmux session Claude's window is in.
+---@field attach_hint string|nil The command that attaches a terminal to it.
+---@field err string|nil Why there is no attach_hint: tmux could not report its server.
 
 ---Bring the server up if it is not already, without opening a terminal.
 ---@return CodriverStartResult
@@ -179,9 +207,41 @@ function M.ensure_server()
   }
 end
 
+---Where this session's tmux Claude window is, for the user to attach to: the
+---session it went in and the command that attaches a terminal there.
+---@return CodriverTmuxWindowInfo|nil nil when no project is being served
+local function tmux_window()
+  local dir = hook_state().serving()
+  if not dir then
+    return nil
+  end
+  local session = tmux_provider().session_for(dir)
+  local socket = tmux().new():socket_path(session)
+  if not socket.ok then
+    -- Claude did open; only the hint is missing. Said, not dropped.
+    return { session = session, err = socket.err }
+  end
+  return { session = session, attach_hint = tmux().attach_hint(socket.socket, session) }
+end
+
+---Kill this Neovim's tmux Claude window, if it has one — only ever its own
+---(codriver.tmux_provider looks it up by owner tag). Synchronous: called from
+---VimLeavePre too, where nothing asynchronous would get to run.
+---
+---The provider has already notified any failure at ERROR; it is returned so a
+---caller can carry it in a result rather than report it twice.
+---@return string|nil err why the window could not be killed
+function M.kill_tmux_window()
+  local provider = tmux_provider()
+  provider.close()
+  return provider.take_error()
+end
+
 ---Open a session and a terminal to talk to it.
+---@param opts CodriverSessionOptions|nil
 ---@return CodriverStartResult
-function M.start()
+function M.start(opts)
+  opts = opts or {}
   local result = M.ensure_server()
 
   -- Server first, terminal second. The vendored terminal builds the CLI's
@@ -205,6 +265,19 @@ function M.start()
     result.terminal_error = tostring(err)
   end
 
+  if opts.tmux then
+    -- The tmux provider never raises: a missing or too-old tmux, or a launch
+    -- that failed, is kept for take_error() instead. Read either way, so a
+    -- failure is never left behind for a later call to pick up (c-6).
+    local failure = tmux_provider().take_error()
+    if not result.terminal_error and failure then
+      result.terminal_error = failure
+    end
+    if not result.terminal_error then
+      result.tmux = tmux_window()
+    end
+  end
+
   return result
 end
 
@@ -213,10 +286,13 @@ end
 ---@field already_stopped boolean Whether there was nothing to stop.
 ---@field port integer|nil The port that was torn down.
 ---@field error string|nil Why the session could not be stopped.
+---@field terminal_error string|nil Why the tmux Claude window could not be killed.
 
 ---Shut the session down.
+---@param opts CodriverSessionOptions|nil
 ---@return CodriverStopResult
-function M.stop()
+function M.stop(opts)
+  opts = opts or {}
   local claudecode = vendor()
   local state = claudecode.state or {}
 
@@ -242,7 +318,16 @@ function M.stop()
   -- Deliberately not checked against the lockfile. The vendored stop() warns
   -- and carries on when the lockfile has already gone, and so should this: a
   -- session torn down is torn down, whoever removed the file (c-5).
-  return { stopped = true, already_stopped = false, port = port }
+  local result = { stopped = true, already_stopped = false, port = port }
+
+  -- After the server is down, never before a failed stop: a session that is
+  -- still up keeps its Claude. The in-editor pane is left as it always was —
+  -- only a tmux window would outlive the session unseen (window_lifetime).
+  if opts.tmux then
+    result.terminal_error = M.kill_tmux_window()
+  end
+
+  return result
 end
 
 ---Where the lockfile for `port` would be, according to the vendored layer.
