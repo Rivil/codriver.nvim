@@ -22,6 +22,86 @@
         }
       ]
     },
+    "t-10": {
+      "files": [
+        "lua/codriver/health.lua",
+        "tests/nvim/health_check.lua"
+      ],
+      "commit": "0d66071",
+      "completed_at": "2026-12-03T10:55:20.254523Z",
+      "landmarks": [
+        {
+          "feature": "checkhealth Claude opens in",
+          "symbol": "check_claude_opens_in",
+          "loc": "lua/codriver/health.lua:189",
+          "what": "reports tmux (version/session/socket/attach) or the vendored provider honestly; scoped bash_allow listed with projects"
+        }
+      ]
+    },
+    "t-11": {
+      "files": [
+        "lua/codriver/init.lua",
+        "lua/codriver/session.lua",
+        "tests/codriver/session_spec.lua",
+        "tests/nvim/tmux_wiring_check.lua"
+      ],
+      "commit": "8107985",
+      "completed_at": "2026-12-03T11:12:56.221927Z",
+      "landmarks": [
+        {
+          "feature": "tmux session lifecycle",
+          "symbol": "kill_tmux_window",
+          "loc": "lua/codriver/session.lua:234",
+          "what": "start reads the provider's kept error into its result line or names the tmux session/attach hint; stop and VimLeavePre kill the owned window"
+        }
+      ]
+    },
+    "t-12": {
+      "files": [
+        "tests/nvim/tmux_launch_check.lua"
+      ],
+      "commit": "fb5cdb0",
+      "completed_at": "2026-12-03T11:16:29.416478Z",
+      "landmarks": [
+        {
+          "feature": "tmux launch verification",
+          "symbol": "POISON",
+          "loc": "tests/nvim/tmux_launch_check.lua:33",
+          "what": "headless proof that tmux-launched Claude links to this Neovim over a poisoned server env, in the right session"
+        }
+      ]
+    },
+    "t-13": {
+      "files": [
+        "tests/nvim/tmux_reuse_check.lua",
+        "tests/nvim/tmux_multi_instance_check.lua"
+      ],
+      "commit": "ecb341c",
+      "completed_at": "2026-12-03T11:22:11.092553Z",
+      "landmarks": [
+        {
+          "feature": "single tmux window per Neovim",
+          "symbol": "tagged_in_session",
+          "loc": "tests/nvim/tmux_multi_instance_check.lua:56",
+          "what": "headless proof two Neovims on one session each keep exactly their own owner-tagged window"
+        }
+      ]
+    },
+    "t-14": {
+      "files": [
+        "tests/nvim/attach_cmd_check.lua"
+      ],
+      "commit": "24fd531",
+      "completed_at": "2026-12-03T11:26:29.038981Z",
+      "landmarks": [
+        {
+          "feature": "attach command verification",
+          "symbol": "SHELL_ENV",
+          "loc": "tests/nvim/attach_cmd_check.lua:100",
+          "what": "headless proof the :CodriverAttachCmd line works pasted into sh/bash/zsh/fish and matches the vendored terminal env"
+        }
+      ]
+    },
     "t-2": {
       "files": [
         "lua/codriver/tmux.lua",
@@ -91,6 +171,76 @@
           "what": "resolves Claude's memory dir by managed \u003e user autoMemoryDirectory \u003e git-root slug \u003e beside-transcript, never reading project .claude settings"
         }
       ]
+    },
+    "t-6": {
+      "files": [
+        "tests/nvim/harness.lua",
+        "tests/nvim/harness_selfcheck_check.lua",
+        "mise.toml",
+        "mise.lock"
+      ],
+      "commit": "bb21c4d",
+      "completed_at": "2026-12-03T10:16:33.106442Z",
+      "landmarks": [
+        {
+          "feature": "tmux terminal",
+          "symbol": "M.sandbox_tmux",
+          "loc": "tests/nvim/harness.lua:312",
+          "what": "headless checks get a sandboxed tmux server torn down by socket at exit, a recording fake claude, and an argv-logging tmux shim"
+        }
+      ]
+    },
+    "t-7": {
+      "files": [
+        "lua/codriver/tmux_provider.lua",
+        "tests/codriver/tmux_provider_spec.lua"
+      ],
+      "commit": "bb3f462",
+      "completed_at": "2026-12-03T10:21:21.829001Z",
+      "landmarks": [
+        {
+          "feature": "tmux terminal",
+          "symbol": "show_or_launch",
+          "loc": "lua/codriver/tmux_provider.lua:106",
+          "what": "vendored-shape provider: selects this Neovim's owner-tagged tmux window or launches one, never a second, failures kept for take_error"
+        }
+      ]
+    },
+    "t-8": {
+      "files": [
+        "lua/codriver/hook/state.lua",
+        "tests/codriver/hook_state_spec.lua",
+        "tests/nvim/enforcement_bash_check.lua"
+      ],
+      "commit": "8e78409",
+      "completed_at": "2026-12-03T10:24:23.331147Z",
+      "landmarks": [
+        {
+          "feature": "scoped bash_allow",
+          "symbol": "bash_allow_field",
+          "loc": "lua/codriver/hook/state.lua:101",
+          "what": "resolves scoped heads/git_subcommands against the served project on every state write so the hook only sees flat strings"
+        }
+      ]
+    },
+    "t-9": {
+      "files": [
+        "lua/codriver/hook/live.lua",
+        "lua/codriver/hook/decision.lua",
+        "lua/codriver/hook/prompt_context.lua",
+        "tests/nvim/enforcement_memory_check.lua",
+        "tests/nvim/navigator_parity_check.lua"
+      ],
+      "commit": "9e949a2",
+      "completed_at": "2026-12-03T10:47:23.233775Z",
+      "landmarks": [
+        {
+          "feature": "memory dir resolution",
+          "symbol": "memory_dir",
+          "loc": "lua/codriver/hook/live.lua:190",
+          "what": "resolves Claude's memory dir by c-8 precedence with real fs, failing closed; decision refuses a memory root taking in project/config/HOME"
+        }
+      ]
     }
   },
   "reviews": {
@@ -118,6 +268,260 @@
           "kind": "quality",
           "severity": "NOTE",
           "text": "init.lua patch version bump 0.4.3 -\u003e 0.4.4 is in the task's declared files.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-10": {
+      "outcome": "pass",
+      "rounds": 3,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-7",
+          "text": "Partial value set in check_claude_opens_in (lua/codriver/health.lua, final arm `ok((\"Claude opens in-editor (provider '%s')\"):format(provider))`): the provider set is \"auto\"|\"snacks\"|\"native\"|\"external\"|\"none\" (lua/codriver/vendor/claudecode/types.lua:43, accepted at vendor/claudecode/terminal.lua:479), but only table/external/auto/snacks get their own arm. \"none\" falls into the silent catch-all and is reported OK as 'Claude opens in-editor', yet the vendored none provider opens no terminal: it is a no-op and Claude runs outside Neovim (terminal.lua:172-176, 685). Add a \"none\" arm, and make unknown strings either say they fall back to native or report an error.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-7",
+          "text": "provider \"external\" with no valid provider_opts.external_terminal_cmd is reported OK as 'Claude opens in an external terminal', but the vendored get_provider falls back to native (in-editor) in that case (vendor/claudecode/terminal.lua:147-167). The vendored health check reported this as an ERROR. The new 'opens in' claim is wrong on this path.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Scoped bash_allow lines judge 'applies here' against current_project(), which uses the cwd when no session is running. The state writer resolves against `serving`, so before :CodriverStart it publishes no scoped entry at all. The doc comment's 'judged the way the state writer judges it' only holds once a session is running, and the line does not say which directory it was judged against.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Every version.reason value from Client:version (missing, failed, unparsed, too_old) reaches an ERROR. The not-running socket_path case is surfaced with tmux's own message rather than dropped.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-7",
+          "text": "lua/codriver/health.lua check_tmux: any socket_path failure is reported as OK 'not running yet', so a real tmux server fault (permission denied, a timeout) also shows green. The tmux error text is included and the branch is commented, but only a missing session should get the OK.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "current_project() was moved above its new caller and the resolve deps were pulled into resolve_deps(); check_test_commands behaves as before.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-7",
+          "text": "check_tmux (lua/codriver/health.lua) adds a WARNING outcome beyond the described OK/ERROR from tmux.version(): when the version is fine but display-message fails for a reason other than a missing session or server (e.g. permission denied). It is reasonable and tested by the shim-denied case, but it goes beyond what the record describes.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-7",
+          "text": "When the configured session is not running yet, the OK line gives the session name and tmux's error but no socket path or attach_hint. The description lists both; the test_contract only asks for them with a running session, and the test drives exactly that case.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "report_with in tests/nvim/health_check.lua restores vim.env.PATH only after report() returns. If setup() or checkhealth raises, PATH stays pointed at the shim or empty-bin dir for the rest of the script, which could make later failures confusing. Wrapping the call in pcall and restoring PATH before re-raising would fix it.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-9",
+          "text": "The Bash allowlist line for a scoped entry reuses test_commands.resolve to decide applies here / does not apply here. That keeps one placement rule for both, matching locked decision bash_allow_scope, which gives scoped entries the same shape as test_commands entries.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-11": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-6",
+          "text": "tests/nvim/tmux_wiring_check.lua start(): when no '^codriver: listening' line is found it returns every notify concatenated, including the provider's own ERROR (which already contains 'tmux', ':CodriverAttachCmd' and the stderr text). The new-window 'boom' scenario asserts no listening state, so its 'boom' / ':CodriverAttachCmd' checks could pass on the provider's notify alone even if no result line were emitted. The 2.9a and no-tmux scenarios are saved by their snapshot().listening assertions.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "lua/codriver/init.lua VimLeavePre callback discards session.kill_tmux_window()'s returned error. Not swallowed: codriver.tmux_provider's fail() already notifies at ERROR, as kill_tmux_window's doc comment says. The adjacent autocmd comment does not restate this the way stop_command's comment does.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "stop_command deliberately leaves result.terminal_error out of the :CodriverStop message (commented: the provider already reported it at ERROR).",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "session.stop returns early on already_stopped without killing the tmux window (lua/codriver/session.lua:299-301), so a window whose server was torn down by some other path outlives the session until Neovim exits",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "When terminal.open raises, the start line carries the raised message, which does not name :CodriverAttachCmd. Only reachable if the never-raising provider breaks its contract.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The tmux_wiring_check scenarios depend on order: the tmux-unset scenario must run before any setup() configures the provider. The file header says so.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-12": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "window_count() falls back to -1 when tmux output does not parse (tests/nvim/tmux_launch_check.lua:192); if both reads of codriver-my_proj-old failed to parse, the 'never reused' comparison would pass without testing anything. tmux_out already fails on a non-zero exit, so this is unlikely in practice.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The 'codriver-my_proj-old is never reused' part of the contract is checked in the tmux = true scenario, where reuse could actually happen through prefix matching, rather than the work scenario; the work scenario instead checks that no new session of any name is created, which is a stronger check.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-13": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-12",
+          "text": "tests/nvim/tmux_multi_instance_check.lua:209 pcall(vim.rpcnotify, b_chan, \"nvim_command\", \"qa!\") discards the pcall error with no comment; a failed notify surfaces only as an unexplained exit-code mismatch after a 10s wait timeout. Check the result or comment why it is safe to drop.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-12",
+          "text": "tests/nvim/tmux_multi_instance_check.lua:150 Neovim B installs vim.notify = function() end, uncommented, silently swallowing every ERROR the tmux provider reports via fail() (lua/codriver/tmux_provider.lua:84-87); B's failure causes are lost. Record them like the reuse check does, or comment the reason.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-12",
+          "text": "tests/nvim/tmux_multi_instance_check.lua:212 releases B's fake Claude before asserting B's window is gone (line 213); if VimLeavePre did not kill the window, the fake's own exit (0.1s poll) could close it first and let the 'B exits (VimLeavePre)' assertion pass. Release after the assertion.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "tests/nvim/tmux_multi_instance_check.lua:31 comment says ERROR notifies are 'recorded', but A's override drops them; and tests/nvim/tmux_reuse_check.lua:33 collects `notified` but never reads it, so provider errors are invisible when a window-count assertion fails.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Reuse check usefully opens a second tmux window before :CodriverFocus so the #{window_active} assertion is not vacuous; multi check focuses B first so A's focus must actually switch windows.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tmux_multi_instance_check.lua alive() ignores tmux's exit code, so a dead server would read as 'window gone'; every 'not alive' assertion is paired with an 'alive' assertion on the other window, which guards against a vacuous pass",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tmux_multi_instance_check.lua only reports A's recorded ERROR notifies at the end, so an earlier window-count failure won't show the provider's error; tmux_reuse_check.lua appends errors() to its failure messages",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-14": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-10",
+          "text": "tests/nvim/attach_cmd_check.lua:256-258 checks that the pasted command carries every vendored key (FORCE_CODE_TERMINAL, no_proxy, NO_PROXY) only against `captured`, the last shell's record; earlier shells are checked only for the five WANT keys, so a shell-specific loss of a vendored-only key in sh or bash would go unnoticed when zsh or fish also ran",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-4",
+          "text": "the no-UNLINKED_NOTE assertion at tests/nvim/attach_cmd_check.lua:229 uses tostring() on a possibly-nil reason, so on its own it could pass vacuously; the preceding expect_eq on permissionDecision == \"deny\" means a reason is present, so the check can fail",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "the shell env sets wrong values for CODRIVER_*, CLAUDE_CODE_SSE_PORT and ENABLE_IDE_INTEGRATION, so the byte-equality checks prove the attach command overrides them rather than inheriting matching values",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-4",
+          "text": "The hook check accepts any deny without UNLINKED_NOTE, including the linked branch's INDETERMINATE_REASON fallback (scripts/codriver-hook.lua:168). That still proves the hook took the linked path, which is what the contract asks, but it does not prove the navigator refusal itself was produced.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-10",
+          "text": "The drift check builds the mirrored env from snap.port, taken before :CodriverStart, so it relies on the server not restarting in between. If it did restart, the check would fail loudly rather than pass by mistake.",
           "resolution": "non-blocking, left"
         }
       ]
@@ -273,6 +677,310 @@
           "kind": "quality",
           "severity": "NOTE",
           "text": "This is the only spec that require()s dkjson. It resolves only because busted 2.2.0 depends on it transitively; the other specs fake vim.json locally.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-6": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "text": "tests/nvim/harness.lua:341 (sandbox_tmux VimLeavePre teardown): `pcall(M.run, { \"tmux\", \"-S\", socket, \"kill-server\" })` discards both the pcall error and the SystemCompleted exit code with no comment stating why. A failed kill-server leaves the sandboxed server (and any fake Claude in it) running with nothing logged, the very leak this teardown exists to prevent. Write the failure to stderr (or add a comment justifying the discard).",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "text": "tests/nvim/harness.lua:467-475 / 500,507,509 (slurp + read_fake_claude): a failed io.open is turned into nil and then into `\"\"` for .env/.pwd/.argv after .done exists, a quiet fallback that yields an empty env/argv/pwd with nothing surfaced. Downstream assertions that a variable is ABSENT from the recorded env (e.g. TMUX not leaked) would pass vacuously. Fail (or return nil) when a record file that must exist is missing; only .probe is legitimately optional.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "fake_claude's script does not check `env -0`'s exit status; on a platform whose env lacks -0 the .env file is empty and read_fake_claude reports an empty environment rather than an error, the same vacuous-absence risk.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "Teardown is also silently skipped when `vim.fn.exepath(\"tmux\")` is empty at exit (e.g. a check narrowed PATH after starting a server); a live socket with no tmux to kill it is not reported.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "test_contract 2 names has-session against the sandbox socket; the selfcheck instead judges survival by the server pid (Neovim deletes the socket's temp dir on exit). That is a stronger test of the same property and fails if teardown does not kill.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "fake_claude's linger/release_fake_claude path is not exercised by the selfcheck (6c uses linger = false); the test_contract does not require it.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "mise.lock's tmux entry covers linux-x64 and macos-arm64, the same platform set as every other locked tool.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "require_tmux (tests/nvim/harness.lua): `pcall(M.run, {\"tmux\",\"-V\"})` drops the pcall error. A spawn failure becomes `could not read a version from \"\"`. The check still fails, but the real cause is lost; add `res` to the message when `ok` is false.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "survived() in tests/nvim/harness_selfcheck_check.lua throws away the result of `vim.uv.kill(pid, \"sigterm\")` without a comment. The selfcheck still fails on the survivor, but a failed kill leaves a server running without saying so.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "fake_claude: the probe line `( probe ) \u003e path.probe 2\u003e\u00261` has no `|| exit 70`, so a failed redirect still writes `.done`, and read_fake_claude returns probe=nil, which looks the same as 'no probe asked for'. That conflicts with its own 'never a partial record' promise.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "test_contract 2 names has-session against the sandbox socket; the selfcheck checks server-pid liveness instead and explains in a comment that the socket is deleted along with Neovim's temp dir. That meets the contract's intent more strictly than the literal check would.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The VimLeavePre teardown returns quietly when the socket file is already gone. A server whose socket disappeared mid-check would be left running without a report. This is a rare path.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-7": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-3",
+          "text": "tests/codriver/tmux_provider_spec.lua fake list-windows handler ignores -t and never errors for a missing session, so the renamed-session test would also pass for a provider that resolved ownership via a session-scoped `list-windows -t =codriver-proj:`; the contract's 'ownership resolved through the session name fails this' is only weakly enforced",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/tmux_provider.lua close(): returns silently on any version() failure; the comment covers missing/too-old tmux, but reason \"failed\" (tmux -V errored or timed out) can leave an owned window running at :CodriverStop (window_lifetime) with no notify or take_error",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "ensure_visible is a no-op by design, so the vendored ensure_terminal_visible_no_focus path never auto-launches Claude under tmux; this matches the test_contract",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "M.session_for is exported but not used or tested in this diff",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-6",
+          "text": "The 'no vendored native module is required' check in the failure tests is close to vacuous: tmux_provider.lua never requires anything from the vendored terminal on any path, so package.loaded[...native] staying nil cannot fail for a reason inside this module. The real native fallback (get_provider) is outside this test's reach.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "The module keeps `options.session` in module state. If it is reloaded without calling configure() again, the configured session is dropped and show_or_launch quietly falls back to codriver-\u003cbasename\u003e. Ownership still works because the lookup is live, but a new window would land in a different session than the one configured. Only specs reload today.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-12",
+          "text": "The 'recycled @id' case is modelled by planting another owner's window at @1. Because the provider stores no window id, this is as close as the fake can get, and the owner check in act_on_owned/owns is the real guard.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "show_or_launch calls d.owner() up to three times per call. That is harmless, since the token is stable for a given Neovim.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-8": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-9",
+          "text": "lua/codriver/health.lua:111-114 still passes the raw codriver.config.bash_allow to bash.effective_allowlist; with a scoped { head = ..., projects = ... } entry configured, merge_set puts the table in as a key and sorted_keys' table.sort compares a table with a string and raises, so :checkhealth breaks. This is outside t-8's declared files; it should be routed to a sibling or follow-up task.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "test_commands.resolve removes duplicates, so a plain list with a repeated head is published once; bash.lua builds a set from the list, so behaviour is unchanged.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The hook_state_spec role-flip test republishes through state.publish with the raw config, as init's publish_role does, so a publish path that skipped resolving would put tables into bash_allow.heads and fail the assertion.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-9": {
+      "outcome": "pass",
+      "rounds": 4,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-8",
+          "text": "Swallowed errors in lua/codriver/hook/live.lua: read_file (lines 96-104) discards io.open's error and turns a failed pcall(fd.read) into nil, and kind (lines 108-115) discards vim.uv.fs_stat's err. None of these has a comment. Every failure (EACCES, EISDIR, ELOOP, a read error) is treated the same as a missing file, so a managed-settings file that exists but can't be read is quietly skipped and resolution falls to the user-settings, git-root or transcript rung with nothing logged. Add an adjacent comment giving the reason, or treat only ENOENT as absent and return no answer otherwise.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "decision.lua ctx_memory_dir's ctx.memory_dir == false branch (fail closed) and its non-absolute-string branch have no direct busted test in hook_decision_spec. They are reached only indirectly, through live.memory_dir's error path, which no test drives.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Check 7b writes autoMemoryDirectory to both .claude/settings.local.json and .claude/settings.json at once. That still meets the contract, since reading either file would fail the test, but neither file is tested on its own.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The 7d symlinked-out memory/ assertion (iterating writable_roots for kind == \"memory\") goes red if the `real == nil or real == resolved` guard is removed, as the test_contract requires.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-8",
+          "text": "lua/codriver/hook/decision.lua writable_roots: the memory root now takes any user-settings autoMemoryDirectory with no excludes. A value that contains the project (or $CLAUDE_CONFIG_DIR, or is ~) makes .dross/gate/, .dross/local.toml and settings.json writable to the navigator through the memory root, getting around the dross root's excludes. Only the test-commands file check still runs first. Consider refusing a memory root that contains the project root or the config dir, or carrying the protected excludes onto it.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "tests/nvim/enforcement_memory_check.lua 7e: mode 000 is put back on LOCKED_SETTINGS only after three hook/ctx calls. If one of them raises, the file is left unreadable in the sandbox. The test also fails rather than skips when run as root.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The existing busted test 'denies a memory directory that is itself a symlink out of its parent' (tests/codriver/hook_decision_spec.lua:561) still uses the memory_dir == nil transcript fallback. The new in-process check 7d adds the same guard coverage against a real filesystem symlink.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "lua/codriver/hook/decision.lua adds memory_too_broad (refuses a memory dir that contains the project, Claude's config dir or HOME) and dross_protected_rule (.dross/gate and .dross/local.toml refused ahead of every root). The task description does not list either, but both are a reasonable hardening now that a user setting can point the memory dir anywhere, and both sit in declared files.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "The HOME check in memory_too_broad is never tested on its own. In the 7f 'autoMemoryDirectory = HOME' case the config dir sits under HOME, so the config-dir comparison alone already refuses it. Deleting the HOME check would still pass that case.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "The pure decision core gets no busted coverage for the new ctx_memory_dir branches: memory_dir == false, a non-absolute string, and a trailing-slash or '/' value. Only the headless nvim checks reach them, and only indirectly.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/enforcement_memory_check.lua 7b leaves \u003cproject\u003e/.claude/settings.json and settings.local.json in place for the later sections. That is harmless because they are never read (memory_dir_trust), but those sections now run against a changed fixture.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 3,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The ctx annotations on M.decide and M.decide_unlinked do not list claude_config_dir or home, although memory_too_broad reads both through writable_roots.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 4,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "tests/nvim/enforcement_memory_check.lua: the restoring vim.uv.fs_chmod(LOCKED_SETTINGS, 600) discards its error return with no comment. Harmless in a throwaway sandbox, but a failed restore goes unreported. The first chmod's failure is caught by the 'stayed readable' assertion.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 4,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The diff goes beyond the task description: memory_too_broad (no memory root that takes in the project, Claude's config dir or HOME) and dross_protected_rule (.dross/gate and .dross/local.toml refused before any root is checked). Both are hardening that a user-chosen autoMemoryDirectory makes necessary, they stay within the declared files, and 7f tests them.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 4,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "live.lua kind() treats a .git that is a fifo, socket or device as absent. Its doc comment says so, and git would not treat it as a repo either.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 4,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "An autoMemoryDirectory whose last path component is a symlink gets no allowance (real ~= resolved). It fails closed, but a user pointing at a symlinked memory dir will be refused.",
           "resolution": "non-blocking, left"
         }
       ]
