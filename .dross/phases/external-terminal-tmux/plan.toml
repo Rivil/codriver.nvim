@@ -1,4 +1,4 @@
-task_seq = 14
+task_seq = 16
 
 [phase]
   id = "external-terminal-tmux"
@@ -232,3 +232,23 @@ From a cold Neovim (no server) run :CodriverAttachCmd, then execute the register
 
   [[task.preconditions]]
     run = "command -v sh && command -v bash && command -v zsh"
+
+[[task]]
+  id = "t-15"
+  wave = 5
+  title = "Parse real-world tmux version strings"
+  files = ["lua/codriver/tmux.lua", "tests/codriver/tmux_spec.lua"]
+  description = "Verify FLAG (c-7): tmux.parse_version accepts only 'tmux X.Y[a-z]' and 'tmux next-X.Y', so release candidates ('tmux 3.5-rc', 'tmux 3.0-rc5') and OpenBSD base ('tmux openbsd-7.4') read as unparsed — checkhealth ERRORs and :CodriverStart refuses a usable tmux. Accept an optional '-<alnum>' pre-release suffix after X.Y[a-z] (compared on X.Y), and 'openbsd-X.Y' (OpenBSD's own release number: >= 6.7 ships tmux >= 3.0, older is too_old naming 3.0). Keep 'tmux master' and '' unparsed; never guess."
+  covers = ["c-7"]
+  test_contract = ["'tmux 3.5-rc' and 'tmux 3.0-rc5' parse ok with major/minor 3.5 and 3.0; 'tmux 2.9-rc' is too_old with err naming 3.0 — dropping the suffix arm makes the first two unparsed and fails this", "'tmux openbsd-7.4' and 'tmux openbsd-6.7' parse ok; 'tmux openbsd-6.6' is too_old with err naming 3.0 — comparing the OpenBSD number against 3.0 directly (6.6 >= 3.0) fails this", "the existing cases still hold: 'tmux 3.0', 'tmux 3.7b', 'tmux next-3.6' ok; 'tmux 2.9a' too_old; 'tmux master', '' and 'tmux 3' unparsed with err quoting the raw string"]
+  status = "done"
+
+[[task]]
+  id = "t-16"
+  wave = 5
+  title = "Exercise live managed-policy memory wiring"
+  files = ["lua/codriver/hook/live.lua", "tests/codriver/hook_live_memory_spec.lua"]
+  description = "Verify FLAG (c-8): managed-policy autoMemoryDirectory precedence is tested only in hook_memory_dir_spec with fake deps; live.memory_dir's own wiring — vim.uv.os_uname().sysname lowered to the MANAGED_SETTINGS key, the real read_file of the managed path, and its fail-closed pcall — is never run. New busted spec drives live.memory_dir under the tests/busted_setup.lua vim stub, faking only the OS edge (os_uname and the file open/read of fixed paths). If live.lua needs a seam to reach that edge without touching the real /Library or /etc, add the smallest one (no behaviour change)."
+  covers = ["c-8"]
+  test_contract = ["sysname 'Darwin' with '/Library/Application Support/ClaudeCode/managed-settings.json' holding autoMemoryDirectory '/m/mem' and user settings holding '/u/mem' returns '/m/mem' — dropping the :lower() or the managed rung fails this", "sysname 'Linux' reads '/etc/claude-code/managed-settings.json' (and not the darwin path); an unknown sysname ('FreeBSD') falls through to the user setting", "a managed-settings open failing with a non-ENOENT errno (EACCES) makes memory_dir return false (fail closed) rather than the user setting; ENOENT falls through to the user setting"]
+  status = "done"

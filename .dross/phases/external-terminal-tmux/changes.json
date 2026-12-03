@@ -102,6 +102,37 @@
         }
       ]
     },
+    "t-15": {
+      "files": [
+        "lua/codriver/tmux.lua",
+        "tests/codriver/tmux_spec.lua"
+      ],
+      "commit": "863ed60",
+      "completed_at": "2026-12-03T11:51:38.166924Z",
+      "landmarks": [
+        {
+          "feature": "tmux terminal provider",
+          "symbol": "tmux.parse_version",
+          "loc": "lua/codriver/tmux.lua:109",
+          "what": "accepts -rc release candidates and OpenBSD base tmux (openbsd-X.Y checked against 6.7)"
+        }
+      ]
+    },
+    "t-16": {
+      "files": [
+        "tests/codriver/hook_live_memory_spec.lua"
+      ],
+      "commit": "53b9e5a",
+      "completed_at": "2026-12-03T11:54:16.078941Z",
+      "landmarks": [
+        {
+          "feature": "memory dir resolution",
+          "symbol": "live.memory_dir",
+          "loc": "lua/codriver/hook/live.lua:190",
+          "what": "managed-policy platform mapping and fail-closed read now exercised through live wiring"
+        }
+      ]
+    },
     "t-2": {
       "files": [
         "lua/codriver/tmux.lua",
@@ -522,6 +553,46 @@
           "severity": "NOTE",
           "criterion": "c-10",
           "text": "The drift check builds the mirrored env from snap.port, taken before :CodriverStart, so it relies on the server not restarting in between. If it did restart, the check would fail loudly rather than pass by mistake.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-15": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "An ok OpenBSD result (lua/codriver/tmux.lua openbsd arm) has no major/minor. The doc comment says so, and no caller reads those fields (health.lua and tmux_provider.lua only check ok/reason/version/err), so it is safe for now. A future caller comparing major/minor would get nil.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The release-candidate cases in tests/codriver/tmux_spec.lua loop with pairs() over a hash table, so they register in no fixed order. It is harmless, but ipairs over a list would keep test output stable.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-16": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "lua/codriver/hook/live.lua is listed in the task's files but unchanged; no seam was needed because the spec fakes io.open and vim.uv globals directly, restored in after_each",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "EACCES case asserts only the false result, not that the linux path was opened; the false result already depends on that open, so this is not vacuous",
           "resolution": "non-blocking, left"
         }
       ]
