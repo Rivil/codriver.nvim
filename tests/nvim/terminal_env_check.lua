@@ -178,10 +178,21 @@ harness.expect_eq(#harness.lock_files(), 0, "lockfiles left behind")
 -- CLAUDE_CODE_SSE_PORT itself would be a second source for the same value, free
 -- to drift from the port the server actually bound. Prose mentions are expected
 -- — there are several, explaining exactly this — so only assignments count.
+--
+-- One exemption, by exact path: codriver.attach builds the env for a Claude
+-- started outside Neovim (:CodriverAttachCmd), where there is no vendored
+-- terminal to route through — the builder is local to vendor/, which is not
+-- edited. Its port is ensure_server()'s return value, the port actually bound,
+-- and tests/nvim/attach_cmd_check.lua pins its env key-for-key against what the
+-- vendored terminal.open() hands a provider, so it cannot drift silently.
+
+local EXEMPT = {
+  ["lua/codriver/attach.lua"] = true,
+}
 
 local offenders = {}
 for _, path in ipairs(vim.fn.globpath(harness.repo_root .. "/lua/codriver", "**/*.lua", false, true)) do
-  if not path:find("/vendor/", 1, true) then
+  if not path:find("/vendor/", 1, true) and not EXEMPT[path:sub(#harness.repo_root + 2)] then
     for number, line in ipairs(vim.fn.readfile(path)) do
       -- One `=` is an assignment; two is a comparison, which reads the value
       -- rather than inventing one.
