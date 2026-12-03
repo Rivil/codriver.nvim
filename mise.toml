@@ -26,6 +26,12 @@ lua = "5.5.0"
 # Neovim for the integration test suite and local plugin testing.
 neovim = "0.12.3"
 
+# tmux for the headless checks of the tmux terminal (tests/nvim/tmux_*_check.lua).
+# codriver needs >= 3.0 (`new-window -e`, multi-argument commands tmux execs
+# directly). Pinned to a prebuilt static binary so `mise run test` provisions it
+# on CI; the checks run it only against a sandboxed TMUX_TMPDIR socket.
+tmux = "3.7b"
+
 # Node provides the runtime for prettier (installed via the npm backend).
 node = "26.3.0"
 
