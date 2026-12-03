@@ -11,7 +11,7 @@ task_seq = 9
   description = "New pure module (no vim.*; realpath and home injected). M.default_path(env): $XDG_CONFIG_HOME/codriver/test_commands.lua, ~/.config/codriver/ when XDG_CONFIG_HOME is unset or relative; NVIM_APPNAME ignored.\nM.load(path) -> entries, err: ENOENT -> {}, nil; any other read failure (EACCES, a directory) -> error. Otherwise the chunk is loaded text-only (mode \"t\", so a binary chunk is refused) with an empty environment whose global reads and writes raise; while the chunk runs, the shared string metatable's __index raises too (restored on every exit path: success, error, loop cap, syntax error), so `(\"x\"):rep(n)` is refused. Runaway loops: jit.off(chunk, true) before calling it — LuaJIT never fires debug.sethook count hooks inside compiled loops — then an instruction-count cap (debug.sethook) turns the loop into an error. The returned list is validated: each entry is a plain string, or { command = string, projects = non-empty list of non-empty strings that are absolute or start with \"~/\" (bare \"~\" allowed; \"~user/…\" refused) }. err names the file and the offending entry index/field.\nM.resolve(entries, project_dir, deps) -> { here = string[], elsewhere = string[] }: ~ expanded, projects and project_dir symlink-resolved, segment-boundary containment; a projects path that does not resolve (not on this machine) never matches; a command is in `here` if any entry permits it in project_dir (order-independent), in `elsewhere` only if every entry naming it is scoped away; nil project_dir puts every scoped entry in `elsewhere`."
   covers = ["c-1", "c-4", "c-6", "c-9", "c-11"]
   test_contract = ["entry projects {\"~/dev/foo\"}: resolve with project_dir ~/dev/foo and ~/dev/foo/sub puts the command in `here`; ~/dev/foo-bar puts it in `elsewhere` — a raw prefix match fails this (c-1, c-4)", "with a fake realpath mapping ~/link -> ~/dev/foo, an entry for ~/link applies in project ~/dev/foo, and an entry for ~/dev/foo applies in project ~/link — comparing unresolved paths fails this (c-4)", "a projects path that realpath cannot resolve never matches and is not a load error", "an entry with `projects = {}` makes load() return an error naming that entry's index, never an entry allowed everywhere (c-9)", "a projects element that is \"\" or relative (\"dev/foo\") makes load() return an error naming the entry", "files that read `os`, call `require`, touch `vim`, call a string method on a literal (`(\"x\"):upper()`, `(\"x\"):rep(1e9)`), are a precompiled binary chunk, return a non-table, contain a syntax error, hold a non-string command, or loop forever each make load() return an error naming the problem and no entries (c-6)", "after a load refused for a string-method call, `(\"x\"):upper()` works again in the caller — a string metatable left raising fails this", "a missing file returns {} and nil; a path that is a directory or unreadable returns an error — an implementation that treats every read failure as missing fails this (c-6)", "\"mise run test\" as a plain string plus a { command = \"mise run test\", projects = {elsewhere} } entry lands in `here` in both list orders; scoped-to-A plus scoped-to-B lands in `here` in B (c-11)", "resolve with project_dir nil puts every scoped command in `elsewhere` and keeps plain strings in `here`", "default_path honours an absolute XDG_CONFIG_HOME, falls back to $HOME/.config/codriver/test_commands.lua for an unset or relative one, and is the same whatever NVIM_APPNAME is", "a file whose chunk is `while true do end` (run under real LuaJIT with the JIT on) returns a malformed error instead of hanging — a count hook without jit.off fails this", "a file that assigns a global (`x = 1; return {}`) returns a malformed error", "a projects element \"~other/dev\" returns a malformed error naming the entry", "after a load refused by the loop cap, and after one refused by a syntax error, `(\"x\"):upper()` works again in the caller"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-2"
@@ -29,7 +29,7 @@ Additive record change: `test_command` (opts.test_command) stays exactly as toda
     "existing test_command publish/probe behaviour is unchanged — the current hook_state and session_record checks still pass untouched",
     "serving() returns the dir after set_serving(dir) and nil after clear()",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-3"
@@ -48,7 +48,7 @@ bash.evaluate and runnable_examples accept the session's extra test_commands lis
     "decide_unlinked allows a command from the matched session's test_commands and denies one from its test_commands_elsewhere (c-10)",
     "runnable_examples lists every test_commands entry and never an elsewhere one",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-4"
@@ -66,7 +66,7 @@ New top-level option `test_commands_file` (string path, validated like the other
     "test_commands_file = 42 raises the same config error shape the other options use",
     "a valid file plus opts.test_command: M.config's entries contain the file's entries and opts.test_command as a plain string entry (c-2)",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-5"
@@ -77,7 +77,7 @@ New top-level option `test_commands_file` (string path, validated like the other
   description = "navigator_write refuses any target that resolves (through ctx.realpath) to the session's test_commands_file, compared case-insensitively (as .dross/gate and .dross/local.toml already are — on a case-insensitive filesystem a not-yet-existing TEST_COMMANDS.lua is the file the loader later opens), checked before the writable roots so no write_allow entry can cover it. Works for a file that does not yet exist (parent resolved) and for a symlink pointing at it. Reason names the test-commands file. The headless check publishes a record with test_commands_file set directly (t-2's field), not through t-7."
   covers = ["c-7"]
   test_contract = ["write_allow covering the resolved ~/.config/codriver: Write and Edit to <that>/test_commands.lua deny while <that>/other.lua allows — removing the guard fails this (c-7)", "the guard holds when the file does not exist yet, and when the target is a symlink resolving to test_commands_file", "a session with no test_commands_file leaves every existing write decision unchanged", "headless check: a live navigator record with write_allow covering the file's directory and test_commands_file set gets a deny from the real hook for a Write to it", "with test_commands.lua absent, a Write to <dir>/TEST_COMMANDS.lua and to <DIR-in-other-case>/test_commands.lua both deny — an exact-case comparison fails this (c-7)"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-6"
@@ -93,7 +93,7 @@ shell_lines passes session.test_commands to runnable_examples and classifies eac
     "a navigator session with test_command \"a\", test_commands {\"b\"} and test_commands_elsewhere {\"c\"}: the built text lists `a` and `b` as test commands and never contains `c` (c-5)",
     "a session with no test_command and empty test_commands renders no test-command line",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-7"
@@ -104,7 +104,7 @@ shell_lines passes session.test_commands to runnable_examples and classifies eac
   description = "Every publish (setup, role change, set_serving) fills test_commands / test_commands_elsewhere from t-1 resolve of the loaded entries against the serving project dir (nil before :CodriverStart) and sets test_commands_file. set_serving() today republishes the last record verbatim — resolved with no project — so the resolution must happen at write time against the current serving dir (state.lua holds the loaded entries, or publish takes a resolver), not be frozen into `last`. Each :CodriverStart (including already-running) re-reads the file per reload_timing and updates the entries on M.config so :checkhealth sees the reload; a malformed file there gets the same single ERROR notify as setup(), drops the file's entries (not the previous load's) and keeps opts.test_command, per malformed_file."
   covers = ["c-1", "c-2", "c-10"]
   test_contract = ["headless check through the real hook: an entry scoped to the session project is allowed after :CodriverStart; the same command is refused with the scoped-elsewhere reason when the session serves a different project (c-1, c-3)", "before :CodriverStart (no project dir) the scoped command is refused while a plain entry and opts.test_command are allowed (c-2, c-10)", "a role handover republish keeps test_commands — a republish that drops the field fails this", "editing the file and re-running :CodriverStart picks up the new entry; editing without :CodriverStart does not", "making the file malformed and re-running :CodriverStart: one ERROR notify, the previously loaded scoped entry is now refused, opts.test_command still allowed", "after the file is edited and :CodriverStart re-run, M.config holds the new entries — a reload that only updates the published record fails this"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-8"
@@ -117,7 +117,7 @@ shell_lines passes session.test_commands to runnable_examples and classifies eac
 """
   covers = ["c-8"]
   test_contract = ["with a file holding one plain and one scoped-elsewhere entry, health output contains the file path, both commands, and marks the scoped one as not applying here (c-8)", "a malformed file shows the load error in health instead of entries", "with a session serving project A and cwd elsewhere, an entry scoped to A is reported as applying — using cwd instead of serving() fails this", "after editing the file and re-running :CodriverStart, health shows the new entry — reading a setup()-time snapshot fails this"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-9"
@@ -132,4 +132,4 @@ README Options: the test_commands.lua location and test_commands_file override, 
   test_contract = [
     "readme_spec fails if README.md drops test_commands.lua, `projects = {`, or the statement that plain strings apply in every project",
   ]
-  status = "pending"
+  status = "done"
