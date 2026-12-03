@@ -218,6 +218,28 @@ session.
 
 _introduced role-visibility · 53ee87d_
 
+### Scoped test commands
+
+A navigator may run each test command from `~/.config/codriver/test_commands.lua`
+only inside the projects it is scoped to (plain entries and `opts.test_command`
+run everywhere). The file is loaded data-only at setup() and each :CodriverStart.
+Paths are matched on a segment boundary after `~` is expanded and symlinks are
+resolved, and the navigator can never write the file.
+
+- test_commands.load — lua/codriver/test_commands.lua:204
+- test_commands.resolve — lua/codriver/test_commands.lua:302
+- load_test_commands — lua/codriver/init.lua:97
+- state.set_test_commands — lua/codriver/hook/state.lua:159
+- state.publish — lua/codriver/hook/state.lua:133
+- bash.matches_any — lua/codriver/hook/bash.lua:199
+- decision.SCOPED_ELSEWHERE_RULE — lua/codriver/hook/decision.lua:25
+- test_commands_file_rule — lua/codriver/hook/decision.lua:283
+- shell_lines — lua/codriver/hook/prompt_context.lua:152
+- check_test_commands — lua/codriver/health.lua:144
+- README Test commands per project — README.md:128
+
+_introduced scoped-test-commands · 42178e0_
+
 ### Session bring-up
 
 Starting a session launches the Claude CLI already wired to this Neovim
