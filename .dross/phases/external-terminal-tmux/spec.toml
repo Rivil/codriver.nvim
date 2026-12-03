@@ -90,7 +90,7 @@
 
 [[decisions]]
   key = "memory_dir_trust"
-  choice = "autoMemoryDirectory is honoured only from user settings (~/.claude/settings.json, honouring CLAUDE_CONFIG_DIR) and managed policy; a repo's .claude/settings.json or settings.local.json value is ignored, so a memory write there fails closed."
+  choice = "autoMemoryDirectory is honoured only from user settings (~/.claude/settings.json, honouring CLAUDE_CONFIG_DIR) and managed policy; a value from the project's own Claude settings files (shared or local, in the repo's .claude dir) is ignored, so a memory write there fails closed."
   why = "Whatever path it names becomes navigator-writable; a cloned repo must not be able to widen that."
   locked = true
   reversibility = "reversible"
