@@ -45,6 +45,48 @@ extmarks, never as an Edit/Write tool call. Off by default, matching
 
 _introduced ambient-review-on-save · c7c440c_
 
+### Attach command
+
+`:CodriverAttachCmd` brings the server up if needed and copies one shell line —
+`cd` to the served project, the session env, then `claude` (or the configured
+`terminal_cmd`, kept as shell words) — to the `+` register (unnamed without a
+clipboard) and echoes it; pasted into sh, bash, zsh or fish anywhere on the
+host, it starts a Claude linked to this Neovim, awkward dirs and env values
+arriving byte-for-byte.
+
+- attach.run — lua/codriver/attach.lua:190
+- attach.command — lua/codriver/attach.lua:112
+- CodriverAttachCmd — lua/codriver/init.lua:476
+- attach_cmd_check — tests/nvim/attach_cmd_check.lua:1
+
+_introduced external-terminal-tmux · 24fd531_
+
+### Claude in tmux
+
+With `tmux = true` (or `{ session = "..." }`), `:CodriverStart` opens Claude in
+a window of that tmux session — `codriver-<project basename>` by default,
+created detached — carrying the session env even over a tmux server that
+predates Neovim. Each Neovim owns one window, tagged with its address and pid
+and looked up live, so Start/Send/Add/Focus never open a second Claude and two
+Neovims on one session never touch each other's; Stop and Neovim exit kill it.
+A missing or too-old tmux (`< 3.0`; `-rc` builds and OpenBSD's base tmux are
+understood) or a failed launch is reported with `:CodriverAttachCmd` as the
+way in, and `:checkhealth codriver` says which terminal Claude opens in.
+
+- tmux.Client:launch_window — lua/codriver/tmux.lua:326
+- tmux.Client:own_window — lua/codriver/tmux.lua:406
+- tmux.parse_version — lua/codriver/tmux.lua:109
+- tmux_provider show_or_launch — lua/codriver/tmux_provider.lua:106
+- session.kill_tmux_window — lua/codriver/session.lua:234
+- check_claude_opens_in — lua/codriver/health.lua:189
+- check_tmux — lua/codriver/health.lua:115
+- tmux_launch_check — tests/nvim/tmux_launch_check.lua:1
+- tmux_reuse_check — tests/nvim/tmux_reuse_check.lua:1
+- tmux_multi_instance_check — tests/nvim/tmux_multi_instance_check.lua:1
+- tmux_wiring_check — tests/nvim/tmux_wiring_check.lua:1
+
+_introduced external-terminal-tmux · 863ed60_
+
 ### Coexistence with claudecode.nvim
 
 Codriver loads alongside a real claudecode.nvim install without shadowing its
@@ -110,12 +152,15 @@ _introduced handover · 2cc8632_
 
 Every `tests/nvim/*_check.lua` runs in its own headless nvim against the real
 server, sandboxed so no check — nor any hook subprocess it starts — can touch a
-live session's lockfile, state records or inherited codriver session env.
+live session's lockfile, state records, inherited codriver session env or the
+user's tmux server (tmux checks get their own socket, torn down at exit, and a
+recording fake `claude`).
 
-- harness.setup — tests/nvim/harness.lua:273
-- harness.sandbox — tests/nvim/harness.lua:209
+- harness.setup — tests/nvim/harness.lua:646
+- harness.sandbox — tests/nvim/harness.lua:224
+- harness.sandbox_tmux — tests/nvim/harness.lua:312
 
-_introduced session-bringup · extended unlinked-session-guard · 617b286_
+_introduced session-bringup · extended unlinked-session-guard · extended external-terminal-tmux · bb21c4d_
 
 ### Option resolution
 
@@ -123,15 +168,19 @@ _introduced session-bringup · extended unlinked-session-guard · 617b286_
 rejects unknown top-level keys, forces the vendored auto_start off, and
 force-injects the live-session channel (`CODRIVER_STATE_FILE`,
 `CODRIVER_NVIM_ADDRESS`) into `claudecode.env` alongside a validated
-top-level `test_command` string and a `bash_allow` table (heads/git_subcommands,
-non-empty strings) that extends the read-only Bash allowlist additively. All
-four keys are documented in the README's Options section as one example block,
-checked by a spec that reads the file directly rather than trusting the prose.
+top-level `test_command` string, a `bash_allow` table (heads/git_subcommands,
+each a string or `{ head|subcommand, projects }` limiting it to those projects)
+that extends the read-only Bash allowlist additively, and a `tmux` option
+(`true` or `{ session }`) that refuses to combine with a user-set
+`claudecode.terminal.provider`. These keys are documented in the README's
+Options section as one example block, checked by a spec that reads the file
+directly rather than trusting the prose.
 
-- config.resolve — lua/codriver/config.lua:144
+- config.resolve — lua/codriver/config.lua:373
+- config resolve_tmux — lua/codriver/config.lua:246
 - readme_spec (Options section doc check) — tests/codriver/readme_spec.lua:16
 
-_introduced session-bringup · extended role-enforcement · extended public-config-surface · 8d59d68_
+_introduced session-bringup · extended role-enforcement · extended public-config-surface · extended external-terminal-tmux · d7484c8_
 
 ### Per-prompt role context
 
@@ -177,30 +226,33 @@ refused before they run — the target file stays byte-identical, the decision
 reads live role state at call time rather than a value fixed at launch, and a
 Neovim notification names the blocked operation without the user reading the
 Claude terminal. The read-only Bash allowlist can be extended per-session via
-`bash_allow` (additive only, never replacing the hardcoded floor), and
+`bash_allow` (additive only, never replacing the hardcoded floor; an entry
+scoped to projects is resolved against the served project on every state
+write, so the hook only ever sees flat strings), and
 `:checkhealth codriver` reports the effective allowlist so an addition is
 visible without reading config. The hook resolves its session (linked,
 unlinked or none) through one shared resolver that also carries the payload's
 transcript path into the decision, and registering it leaves every other hook
 in `settings.local.json` intact.
 
-- decision.M.decide — lua/codriver/hook/decision.lua:297
-- live.resolve — lua/codriver/hook/live.lua:121
-- bash.M.allows — lua/codriver/hook/bash.lua:304
+- decision.M.decide — lua/codriver/hook/decision.lua:448
+- live.resolve — lua/codriver/hook/live.lua:244
+- bash.M.allows — lua/codriver/hook/bash.lua:347
 - bash.M.effective_allowlist — lua/codriver/hook/bash.lua:184
-- state.M.probe — lua/codriver/hook/state.lua:154
+- state.M.probe — lua/codriver/hook/state.lua:283
+- state bash_allow_field (scoped entries resolved) — lua/codriver/hook/state.lua:101
 - notify.M.refused — lua/codriver/hook/notify.lua:25
 - claude_settings.M.install — lua/codriver/hook/claude_settings.lua:238
 - claude_settings is_hook_array_path — lua/codriver/hook/claude_settings.lua:103
 - codriver-hook live.resolve (entrypoint) — scripts/codriver-hook.lua:150
-- check_bash_allowlist — lua/codriver/health.lua:110
+- check_bash_allowlist — lua/codriver/health.lua:274
 - enforcement_write_check — tests/nvim/enforcement_write_check.lua:1
 - enforcement_bash_check — tests/nvim/enforcement_bash_check.lua:1
 - enforcement_liveness_check — tests/nvim/enforcement_liveness_check.lua:1
 - enforcement_notify_check — tests/nvim/enforcement_notify_check.lua:1
 - health_check — tests/nvim/health_check.lua:1
 
-_introduced role-enforcement · extended public-config-surface · extended navigator-writes · 031fee6_
+_introduced role-enforcement · extended public-config-surface · extended navigator-writes · extended external-terminal-tmux · 8e78409_
 
 ### Role visibility
 
@@ -256,14 +308,18 @@ _introduced session-bringup · 25388d7_
 Start brings the server up before the terminal, a second start reports the live
 session, stop clears both the lockfile and the selection autocmds, and every
 preflight re-arms codriver's PreToolUse, Stop and UserPromptSubmit hooks
-against `getcwd()` while stop clears the state file to disarm it.
+against `getcwd()` while stop clears the state file to disarm it. With tmux
+configured, start's result line carries the provider's launch error (or the
+session and attach hint), and stop and Neovim exit kill this Neovim's tmux
+Claude window.
 
-- session.ensure_server — lua/codriver/session.lua:143
-- session.arm — lua/codriver/session.lua:91
+- session.ensure_server — lua/codriver/session.lua:171
+- session arm — lua/codriver/session.lua:113
+- session.kill_tmux_window — lua/codriver/session.lua:234
 - session_lifecycle_check — tests/nvim/session_lifecycle_check.lua:90
 - enforcement_launch_check — tests/nvim/enforcement_launch_check.lua:1
 
-_introduced session-bringup · extended role-enforcement · c1b6ba9_
+_introduced session-bringup · extended role-enforcement · extended external-terminal-tmux · 8107985_
 
 ### Session status
 
@@ -341,20 +397,22 @@ _introduced task-status-sync · b462008 · extended task-status-sync · 01617ff 
 
 A Claude carrying no live codriver session of its own is held to the current
 role of every live codriver Neovim whose armed project contains its directory —
-most restrictive wins, every refusal says it is unlinked and how to link it,
+most restrictive wins, every refusal, warning and unlinked prompt context says
+it is unlinked and how to link it (`:CodriverStart` or `:CodriverAttachCmd`),
 each matched Neovim warns once per Claude session — and is left alone when no
 live session matches.
 
 - state.scan — lua/codriver/hook/state.lua:116
 - unlinked.match — lua/codriver/hook/unlinked.lua:82
-- decision.decide_unlinked — lua/codriver/hook/decision.lua:360
+- decision.decide_unlinked — lua/codriver/hook/decision.lua:516
+- decision.UNLINKED_NOTE — lua/codriver/hook/decision.lua:503
 - notify.unlinked — lua/codriver/hook/notify.lua:51
-- session.ensure_server (publishes project_dir) — lua/codriver/session.lua:173
+- session.ensure_server (publishes project_dir) — lua/codriver/session.lua:171
 - codriver-hook unlinked path — scripts/codriver-hook.lua:187
 - notify_unlinked — scripts/codriver-hook.lua:119
 - unlinked_e2e_check — tests/nvim/unlinked_e2e_check.lua:1
 
-_introduced unlinked-session-guard · 0a05b69_
+_introduced unlinked-session-guard · extended external-terminal-tmux · 2a91b23_
 
 ### Untracked session notice
 
@@ -381,23 +439,30 @@ _introduced session-bringup · 1c8b0fc_
 
 While Claude holds the navigator role, Edit/Write/MultiEdit/NotebookEdit calls
 are allowed only under its writable roots: `.dross/` (less `gate/` and
-`local.toml`), this project's Claude memory directory (taken from beside the
-payload's transcript, never re-derived), and each configured `write_allow`
-entry. Everything else still denies, and Bash stays governed solely by
-`bash_allow`. Targets are matched after resolving `..` and symlinks, with a
+`local.toml`), this project's Claude memory directory (managed-policy, then
+user-settings `autoMemoryDirectory`, then git-root keying, then beside the
+transcript — never from the repo's own `.claude` settings, failing closed on an
+unreadable settings file, and refused outright if it would take in the project,
+Claude's config dir or HOME), and each configured `write_allow` entry.
+Everything else still denies, and Bash stays governed solely by `bash_allow`.
+Targets are matched after resolving `..` and symlinks, with a
 path-segment boundary (no glob), so no root can be escaped; the list validates
 at `setup()` and round-trips through session state across a Neovim restart.
 
-- decision.writable_roots — lua/codriver/hook/decision.lua:174
-- decision.resolve_path — lua/codriver/hook/decision.lua:85
-- decision.memory_dir — lua/codriver/hook/decision.lua:152
-- decision.WRITE_TOOL_PATH_FIELD — lua/codriver/hook/decision.lua:53
-- config.CODRIVER_KEYS.write_allow — lua/codriver/config.lua:31
+- decision.writable_roots — lua/codriver/hook/decision.lua:246
+- decision.resolve_path — lua/codriver/hook/decision.lua:91
+- decision.memory_dir — lua/codriver/hook/decision.lua:158
+- decision memory_too_broad — lua/codriver/hook/decision.lua:219
+- memory_dir.resolve — lua/codriver/hook/memory_dir.lua:147
+- live.memory_dir — lua/codriver/hook/live.lua:190
+- decision.WRITE_TOOL_PATH_FIELD — lua/codriver/hook/decision.lua:59
+- config.CODRIVER_KEYS.write_allow — lua/codriver/config.lua:32
 - state.M.publish·state.M.probe write_allow field — lua/codriver/hook/state.lua:19
-- check_write_allowlist — lua/codriver/health.lua:116
+- check_write_allowlist — lua/codriver/health.lua:317
 - write_corpus — tests/codriver/fixtures/write_corpus.lua:1
-- hook_decision_spec navigator writes — tests/codriver/hook_decision_spec.lua:458
+- hook_decision_spec navigator writes — tests/codriver/hook_decision_spec.lua:501
 - enforcement_memory_check — tests/nvim/enforcement_memory_check.lua:1
+- hook_live_memory_spec — tests/codriver/hook_live_memory_spec.lua:1
 - hook_state_spec — tests/codriver/hook_state_spec.lua:160
 
-_introduced write-allowlist · extended navigator-writes · d19e090_
+_introduced write-allowlist · extended navigator-writes · extended external-terminal-tmux · 53b9e5a_
