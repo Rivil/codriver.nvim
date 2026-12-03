@@ -160,7 +160,110 @@ harness.expect_contains(
   "the write allowlist line does not include every prefix configured via write_allow"
 )
 
+-- ----------------------------------------------------------- test commands ---
+-- c-8: the report names the test-commands file, each entry with its projects,
+-- and whether it applies in the current project — the served one while a
+-- session runs, never the cwd then — and follows a :CodriverStart reload.
+
+local PROJECT_A = harness.sandbox_root .. "/project-a"
+local PROJECT_B = harness.sandbox_root .. "/project-b"
+vim.fn.mkdir(PROJECT_A, "p")
+vim.fn.mkdir(PROJECT_B, "p")
+local TC_FILE = harness.sandbox_root .. "/tc-config/codriver/test_commands.lua"
+vim.fn.mkdir(vim.fn.fnamemodify(TC_FILE, ":h"), "p")
+
+---@param extra string|nil one more entry line, verbatim
+local function write_tc(extra)
+  harness.write(
+    TC_FILE,
+    table.concat({
+      "return {",
+      '  "make plain-everywhere",',
+      ('  { command = "make scoped-a", projects = { %q } },'):format(PROJECT_A),
+      extra or "",
+      "}",
+    }, "\n")
+  )
+end
+write_tc()
+
+local tc_provider = {
+  setup = function() end,
+  open = function() end,
+  close = function() end,
+  simple_toggle = function() end,
+  focus_toggle = function() end,
+  get_active_bufnr = function()
+    return nil
+  end,
+  is_available = function()
+    return true
+  end,
+}
+
+vim.fn.chdir(PROJECT_B)
+require("codriver").setup({ test_commands_file = TC_FILE, claudecode = { terminal = { provider = tc_provider } } })
+local tc_cold = report()
+
+-- Serving A while the cwd is B: A's entry applies.
+vim.fn.chdir(PROJECT_A)
+local tc_started = session.ensure_server()
+vim.fn.chdir(PROJECT_B)
+local tc_serving = report()
+
+-- Notifies recorded, not echoed: under `-l` an ERROR echoed inside vim.cmd()
+-- comes back out of it as a Lua error once the command has finished.
+local real_notify = vim.notify
+vim.notify = function() end
+
+write_tc('  "make added-later",')
+local tc_before_reload = report()
+vim.cmd("CodriverStart")
+local tc_reloaded = report()
+
+harness.write(TC_FILE, 'return { ("x"):upper() }')
+vim.cmd("CodriverStart")
+local tc_broken = report()
+
+vim.notify = real_notify
+local tc_stopped = session.stop()
+
+harness.expect(tc_started.started, "ensure_server() in project A did not start: %s", tostring(tc_started.error))
+harness.expect(tc_stopped.stopped, "stop() after the test-commands reports failed: %s", tostring(tc_stopped.error))
+
+harness.expect_contains(tc_cold, TC_FILE, "the report does not name the test-commands file")
+local plain_line = line_with(tc_cold, "make plain-everywhere")
+harness.expect(plain_line, "the plain entry is not reported:\n%s", tc_cold)
+harness.expect_contains(plain_line, "every project", "the plain entry is not reported as applying everywhere")
+local scoped_cold = line_with(tc_cold, "make scoped-a")
+harness.expect(scoped_cold, "the scoped entry is not reported:\n%s", tc_cold)
+harness.expect_contains(scoped_cold, PROJECT_A, "the scoped entry's projects are not reported")
+harness.expect_contains(scoped_cold, "does not apply here", "a scoped-elsewhere entry is not marked as not applying")
+
+local scoped_serving = line_with(tc_serving, "make scoped-a")
+harness.expect(scoped_serving, "the scoped entry is not reported while serving A:\n%s", tc_serving)
+harness.expect_contains(
+  scoped_serving,
+  "applies here",
+  "an entry scoped to the served project is not reported as applying"
+)
+harness.expect_not_contains(
+  scoped_serving,
+  "does not apply",
+  "health judged the entry against the cwd instead of the served project"
+)
+
+harness.expect_not_contains(tc_before_reload, "make added-later", "health showed an edit before :CodriverStart")
+harness.expect_contains(tc_reloaded, "make added-later", "health does not show an entry reloaded by :CodriverStart")
+
+local broken_line = line_with(tc_broken, "failed to load")
+harness.expect(broken_line, "a malformed file's load error is not reported:\n%s", tc_broken)
+harness.expect_contains(broken_line, "ERROR", "a malformed test-commands file is not reported as an error")
+harness.expect_contains(broken_line, "string methods", "the load error does not say what is wrong")
+harness.expect_not_contains(tc_broken, "make scoped-a", "health still lists entries from a file that failed to load")
+
 harness.ok(
   "checkhealth codriver reports listening, lockfile and connected as three separate states, the effective "
-    .. "Bash allowlist including any bash_allow additions, and the configured write allowlist"
+    .. "Bash allowlist including any bash_allow additions, the configured write allowlist, and the test-commands "
+    .. "file with each entry and whether it applies in the served project, reloaded by :CodriverStart"
 )
