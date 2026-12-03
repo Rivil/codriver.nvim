@@ -10,6 +10,8 @@
 -- it prints presents as allowed is replayed through the real PreToolUse hook:
 -- each must print nothing. Listing and enforcement run in two different
 -- processes here, so any drift between them fails this check (c-5, c-10).
+-- With a user-settings autoMemoryDirectory the memory dir listed must be that
+-- one, the dir the hook allows — not one re-derived from the transcript (c-8).
 
 local here = vim.fn.fnamemodify(vim.fn.resolve(debug.getinfo(1, "S").source:sub(2)), ":p:h")
 local harness = dofile(here .. "/harness.lua").setup()
@@ -85,37 +87,45 @@ harness.expect(
   prompt_command
 )
 
--- Run as Claude Code runs a hook command: through the shell, verbatim.
-local result = harness.run({ "sh", "-c", prompt_command }, {
-  env = ENV,
-  stdin = vim.json.encode({
-    hook_event_name = "UserPromptSubmit",
-    session_id = "s1",
-    prompt = "what next?",
-    cwd = P,
-    transcript_path = TRANSCRIPT,
-  }),
-})
-harness.expect_eq(result.code, 0, "the registered prompt command's exit code")
-local ok_doc, doc = pcall(vim.json.decode, result.stdout)
-harness.expect(
-  ok_doc and type(doc) == "table" and type(doc.hookSpecificOutput) == "table",
-  "the registered prompt command printed no UserPromptSubmit document: %q (stderr %q)",
-  result.stdout,
-  result.stderr
-)
-local context = doc.hookSpecificOutput.additionalContext
-harness.expect_contains(context, "you are the navigator", "the registered command's context")
+---Run as Claude Code runs a hook command: through the shell, verbatim.
+---@param env table
+---@return string context
+local function prompt_context_for(env)
+  local result = harness.run({ "sh", "-c", prompt_command }, {
+    env = env,
+    stdin = vim.json.encode({
+      hook_event_name = "UserPromptSubmit",
+      session_id = "s1",
+      prompt = "what next?",
+      cwd = P,
+      transcript_path = TRANSCRIPT,
+    }),
+  })
+  harness.expect_eq(result.code, 0, "the registered prompt command's exit code")
+  local ok_doc, doc = pcall(vim.json.decode, result.stdout)
+  harness.expect(
+    ok_doc and type(doc) == "table" and type(doc.hookSpecificOutput) == "table",
+    "the registered prompt command printed no UserPromptSubmit document: %q (stderr %q)",
+    result.stdout,
+    result.stderr
+  )
+  local text = doc.hookSpecificOutput.additionalContext
+  harness.expect_contains(text, "you are the navigator", "the registered command's context")
+  return text
+end
+
+local context = prompt_context_for(ENV)
 
 -- ---------------------------------------------------------------------------
 -- Parse what the context presents
 -- ---------------------------------------------------------------------------
 
 ---@param heading string
+---@param text string|nil the context to read; defaults to the first run's
 ---@return string[]
-local function section(heading)
+local function section(heading, text)
   local out, inside = {}, false
-  for _, line in ipairs(vim.split(context, "\n", { plain = true })) do
+  for _, line in ipairs(vim.split(text or context, "\n", { plain = true })) do
     if line == heading then
       inside = true
     elseif inside then
@@ -187,8 +197,9 @@ harness.expect(#commands > 20, "expected the shell and dross lists, got %s", vim
 
 ---@param tool_name string
 ---@param tool_input table
+---@param env table|nil defaults to ENV
 ---@return { code: integer, stdout: string }
-local function pre_tool(tool_name, tool_input)
+local function pre_tool(tool_name, tool_input, env)
   return harness.run_hook({
     hook_event_name = "PreToolUse",
     session_id = "s1",
@@ -196,7 +207,7 @@ local function pre_tool(tool_name, tool_input)
     transcript_path = TRANSCRIPT,
     tool_name = tool_name,
     tool_input = tool_input,
-  }, ENV)
+  }, env or ENV)
 end
 
 for _, location in ipairs(locations) do
@@ -238,6 +249,36 @@ harness.expect(
   "a project code write must still be refused while navigator"
 )
 
+-- ---------------------------------------------------------------------------
+-- 4. c-8: a user-settings autoMemoryDirectory is the memory dir listed, and
+--    the one the hook allows
+-- ---------------------------------------------------------------------------
+
+local AUTO_CFG = ROOT .. "/cfg auto"
+local AUTO_MEM = ROOT .. "/auto mem é"
+harness.write(AUTO_CFG .. "/settings.json", vim.json.encode({ autoMemoryDirectory = AUTO_MEM }))
+local AUTO_ENV = vim.tbl_extend("force", ENV, { CLAUDE_CONFIG_DIR = AUTO_CFG })
+local auto_context = prompt_context_for(AUTO_ENV)
+
+local memory_listed = {}
+for _, line in ipairs(section(prompt_context.WRITES_HEADING, auto_context)) do
+  if line:find("Claude memory directory", 1, true) then
+    table.insert(memory_listed, spans(line)[1])
+  end
+end
+harness.expect_eq(#memory_listed, 1, "memory locations listed under autoMemoryDirectory")
+harness.expect_eq(memory_listed[1], AUTO_MEM .. "/", "the listed memory location under autoMemoryDirectory")
+harness.expect_eq(
+  pre_tool("Write", { file_path = memory_listed[1] .. "parity-probe.md", content = "m" }, AUTO_ENV).stdout,
+  "",
+  "the listed autoMemoryDirectory location must be allowed by the hook"
+)
+harness.expect_not_contains(auto_context, "`" .. MEM .. "/`", "the context under autoMemoryDirectory")
+harness.expect(
+  pre_tool("Write", { file_path = MEM .. "/x.md", content = "m" }, AUTO_ENV).stdout ~= "",
+  "memory/ beside the transcript must be refused while autoMemoryDirectory names another dir"
+)
+
 vim.cmd("CodriverStop")
 vim.fn.chdir(harness.repo_root)
 
@@ -245,7 +286,7 @@ harness.ok(
   "the registered UserPromptSubmit command, run through the shell in a special-char project beside a user's own "
     .. "prompt hook, names the navigator; every write location (%d) and command (%d) it lists is allowed by the "
     .. "real PreToolUse hook, every refusal it names is refused, and the memory dir it lists is the one beside "
-    .. "the transcript",
+    .. "the transcript — or, under a user-settings autoMemoryDirectory, exactly that dir, which the hook allows",
   #locations,
   #commands
 )
