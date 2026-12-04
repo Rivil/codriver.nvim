@@ -320,6 +320,10 @@ local function stop_command()
   local result = session.stop(session_opts())
 
   if result.already_stopped then
+    -- The server can go down without codriver (stopped directly, or died):
+    -- the poller and indicator would then outlive it. Idempotent when nothing
+    -- was served.
+    unserve_inbox()
     -- Not an error: stopping what is already stopped is the state you wanted.
     notify("codriver: no session to stop")
     return
@@ -330,8 +334,8 @@ local function stop_command()
     return
   end
 
-  -- Cleared only on a genuine stop — not above, where the server never came
-  -- down and the indicator and poller still serve a real session.
+  -- Not on the error path above: there the server never came down, and the
+  -- indicator and poller still serve a real session.
   unserve_inbox()
 
   notify(result.port and ("codriver: session on port %d stopped"):format(result.port) or "codriver: session stopped")

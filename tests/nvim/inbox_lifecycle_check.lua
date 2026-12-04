@@ -13,7 +13,8 @@
 --   c-16:  a reply is announced without moving focus, appended under its
 --          message's header to a read-only buffer, and deleted; a reply still
 --          being written is never read; :CodriverStop stops the poller, and
---          :CodriverAttachCmd starts it again.
+--          :CodriverAttachCmd starts it again; :CodriverStop also stops it when
+--          the server already went down without codriver.
 
 local here = vim.fn.fnamemodify(vim.fn.resolve(debug.getinfo(1, "S").source:sub(2)), ":p:h")
 local harness = dofile(here .. "/harness.lua").setup()
@@ -270,6 +271,23 @@ harness.expect(
   ":CodriverAttachCmd: the waiting reply was not taken in, or the pending count not shown, within 2 s (winbar: %q)",
   vim.o.winbar
 )
+
+-- ----------------- a server that went down without codriver: stop clears ---
+
+-- The vendored server stopped behind codriver's back: the poller it served is
+-- still running, and :CodriverStop finds no session to stop.
+local vendored_ok = require("codriver.vendor.claudecode").stop()
+harness.expect(vendored_ok, "the vendored stop() failed")
+harness.expect(replies.running(), "precondition: the poller should outlive a server stopped directly")
+local before_stop = #notified
+vim.cmd("CodriverStop")
+local said_none = false
+for i = before_stop + 1, #notified do
+  said_none = said_none or notified[i].msg:find("no session to stop", 1, true) ~= nil
+end
+harness.expect(said_none, ":CodriverStop on a server already down did not say there was no session to stop")
+harness.expect(not replies.running(), ":CodriverStop with the server already down left the reply poller running")
+harness.expect_eq(vim.o.winbar, "", "the winbar after :CodriverStop with the server already down")
 
 -- ---------------------------------------------------------------- teardown ---
 
