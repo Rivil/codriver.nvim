@@ -1,6 +1,6 @@
 {
   "phase": "message-inbox",
-  "generated_at": "2026-12-04T15:03:07.008172Z",
+  "generated_at": "2026-12-04T16:51:35.776883Z",
   "languages": null,
   "skipped": [
     {
@@ -136,6 +136,10 @@
       "reason": "no mutation adapter for .lua"
     },
     {
+      "file": "tests/nvim/attach_cmd_check.lua",
+      "reason": "no mutation adapter for .lua"
+    },
+    {
       "file": "tests/nvim/command_surface_check.lua",
       "reason": "no mutation adapter for .lua"
     },
@@ -183,6 +187,8 @@
       ".dross/phases/message-inbox/panel/verification.md",
       ".dross/phases/message-inbox/plan.toml",
       ".dross/phases/message-inbox/spec.toml",
+      ".dross/phases/message-inbox/tests.json",
+      ".dross/phases/message-inbox/verify.toml",
       ".dross/project.toml",
       "README.md",
       "lua/codriver/gitignore.lua",
@@ -217,6 +223,7 @@
       "tests/codriver/session_spec.lua",
       "tests/codriver/status_spec.lua",
       "tests/codriver/statusline_spec.lua",
+      "tests/nvim/attach_cmd_check.lua",
       "tests/nvim/command_surface_check.lua",
       "tests/nvim/enforcement_inbox_check.lua",
       "tests/nvim/hook_install_check.lua",
@@ -243,7 +250,7 @@
       ".dross/phases/message-inbox/changes.json": [
         {
           "start": 1,
-          "end": 711
+          "end": 806
         }
       ],
       ".dross/phases/message-inbox/panel/mvp.md": [
@@ -273,13 +280,25 @@
       ".dross/phases/message-inbox/plan.toml": [
         {
           "start": 1,
-          "end": 217
+          "end": 277
         }
       ],
       ".dross/phases/message-inbox/spec.toml": [
         {
           "start": 1,
           "end": 146
+        }
+      ],
+      ".dross/phases/message-inbox/tests.json": [
+        {
+          "start": 1,
+          "end": 950
+        }
+      ],
+      ".dross/phases/message-inbox/verify.toml": [
+        {
+          "start": 1,
+          "end": 331
         }
       ],
       ".dross/project.toml": [
@@ -401,19 +420,19 @@
         },
         {
           "start": 332,
-          "end": 366
+          "end": 375
         },
         {
-          "start": 371,
-          "end": 371
+          "start": 380,
+          "end": 380
         },
         {
-          "start": 373,
-          "end": 373
+          "start": 382,
+          "end": 382
         },
         {
-          "start": 410,
-          "end": 414
+          "start": 419,
+          "end": 423
         }
       ],
       "lua/codriver/hook/session_context.lua": [
@@ -454,32 +473,36 @@
           "end": 287
         },
         {
-          "start": 334,
-          "end": 335
+          "start": 323,
+          "end": 326
         },
         {
-          "start": 342,
-          "end": 342
+          "start": 337,
+          "end": 339
         },
         {
-          "start": 553,
-          "end": 554
+          "start": 346,
+          "end": 346
         },
         {
-          "start": 599,
-          "end": 600
+          "start": 557,
+          "end": 558
         },
         {
-          "start": 602,
-          "end": 604
+          "start": 603,
+          "end": 606
         },
         {
-          "start": 606,
-          "end": 610
+          "start": 609,
+          "end": 611
         },
         {
-          "start": 629,
-          "end": 629
+          "start": 613,
+          "end": 617
+        },
+        {
+          "start": 636,
+          "end": 636
         }
       ],
       "lua/codriver/replies.lua": [
@@ -607,7 +630,7 @@
       "scripts/codriver-prompt-hook.lua": [
         {
           "start": 36,
-          "end": 48
+          "end": 49
         }
       ],
       "scripts/codriver-session-hook.lua": [
@@ -689,19 +712,19 @@
         },
         {
           "start": 413,
-          "end": 551
+          "end": 601
         }
       ],
       "tests/codriver/hook_session_context_spec.lua": [
         {
           "start": 1,
-          "end": 140
+          "end": 155
         }
       ],
       "tests/codriver/inbox_spec.lua": [
         {
           "start": 1,
-          "end": 459
+          "end": 474
         }
       ],
       "tests/codriver/init_spec.lua": [
@@ -858,6 +881,12 @@
           "end": 61
         }
       ],
+      "tests/nvim/attach_cmd_check.lua": [
+        {
+          "start": 211,
+          "end": 247
+        }
+      ],
       "tests/nvim/command_surface_check.lua": [
         {
           "start": 45,
@@ -913,13 +942,13 @@
       "tests/nvim/inbox_lifecycle_check.lua": [
         {
           "start": 1,
-          "end": 282
+          "end": 300
         }
       ],
       "tests/nvim/inbox_send_check.lua": [
         {
           "start": 1,
-          "end": 277
+          "end": 323
         }
       ],
       "tests/nvim/inbox_watch_check.lua": [
@@ -931,7 +960,7 @@
       "tests/nvim/prompt_hook_check.lua": [
         {
           "start": 175,
-          "end": 200
+          "end": 211
         }
       ],
       "tests/nvim/session_hook_check.lua": [
@@ -945,6 +974,6 @@
     "source": "git+changes"
   },
   "measured_on": "local",
-  "measured_commit": "5b2bcf33627a9f1475d62486b69491abbdbf1672",
-  "measured_tree": "56c722314c27085f0753aadda87084842f390b5c"
+  "measured_commit": "71c9236855b1382275723b47025ee2894d694628",
+  "measured_tree": "f9f10bab06e1a72a09207c3d417807de347f6cb9"
 }
