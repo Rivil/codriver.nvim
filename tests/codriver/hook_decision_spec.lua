@@ -687,10 +687,194 @@ describe("codriver.hook.decision", function()
       for _, root in ipairs(decision.writable_roots(corpus.session(), with({ transcript_path = false }))) do
         assert.are_not.equal("memory", root.kind)
       end
+      -- The inbox hangs off the session's project_dir, not ctx.project_root:
+      -- without a project root it is the only root besides memory.
       local roots = decision.writable_roots(corpus.session(), { transcript_path = corpus.TRANSCRIPT })
+      assert.are.equal(2, #roots)
+      assert.are.equal("memory", roots[1].kind)
+      assert.are.equal("inbox", roots[2].kind)
+      local session = corpus.session()
+      session.project_dir = nil
+      roots = decision.writable_roots(session, { transcript_path = corpus.TRANSCRIPT })
       assert.are.equal(1, #roots)
       assert.are.equal("memory", roots[1].kind)
       assert.are.same({}, decision.writable_roots(corpus.session(), nil))
+    end)
+  end)
+
+  -- The message inbox (c-3, c-4, c-15): <project_dir>/.codriver_messages/ of
+  -- the folder the session's Neovim serves, descendants only, resolved through
+  -- realpath. Nothing else in the project opens with it.
+  describe("the message inbox", function()
+    local corpus = require("tests.codriver.fixtures.write_corpus")
+    local WRITE_TOOLS = { "Write", "Edit", "MultiEdit", "NotebookEdit" }
+    local MESSAGE = corpus.INBOX .. "/20261204T101500-0001.md"
+    local REPLY = corpus.INBOX .. "/replies/x.md.reply.md"
+
+    local function write(tool, path, session, ctx)
+      local field = tool == "NotebookEdit" and "notebook_path" or "file_path"
+      return decision.decide(
+        { tool = tool, tool_input = { [field] = path } },
+        session or corpus.session(),
+        ctx or corpus.ctx()
+      )
+    end
+
+    local function session_at(project_dir, role)
+      local s = corpus.session()
+      s.project_dir = project_dir
+      s.role = role or s.role
+      return s
+    end
+
+    ---The corpus ctx over a fake filesystem holding only `links`.
+    local function ctx_with(links, overrides)
+      local ctx = corpus.ctx()
+      ctx.realpath = function(p)
+        return links[p]
+      end
+      for k, v in pairs(overrides or {}) do
+        ctx[k] = v
+      end
+      return ctx
+    end
+
+    local function inbox_roots(session, ctx)
+      local out = {}
+      for _, root in ipairs(decision.writable_roots(session, ctx)) do
+        if root.kind == "inbox" then
+          table.insert(out, root)
+        end
+      end
+      return out
+    end
+
+    it("allows a message, relative and absolute, Edit of it, and a reply file (c-3, c-15)", function()
+      for _, tool in ipairs(WRITE_TOOLS) do
+        assert.are.equal("allow", write(tool, MESSAGE).permission, tool .. " absolute")
+        assert.are.equal("allow", write(tool, ".codriver_messages/20261204T101500-0001.md").permission, tool)
+        assert.are.equal("allow", write(tool, REPLY).permission, tool .. " reply")
+      end
+    end)
+
+    it("returns one inbox root: the resolved folder, descendants only, nothing excluded", function()
+      local roots = inbox_roots(corpus.session(), corpus.ctx())
+      assert.are.equal(1, #roots)
+      assert.are.equal(corpus.INBOX, roots[1].path)
+      assert.are.equal(".codriver_messages/", roots[1].label)
+      assert.is_true(roots[1].descendants_only)
+      assert.is_nil(roots[1].excludes)
+    end)
+
+    it("denies the folder itself, .. out of it, a symlink in it, and a sibling name (c-4)", function()
+      for _, path in ipairs({
+        corpus.INBOX,
+        corpus.INBOX .. "/",
+        ".codriver_messages",
+        ".codriver_messages/../src/a.lua",
+        corpus.INBOX .. "/replies/../../src/a.lua",
+        ".codriver_messages/link/x",
+        "/elsewhere/x",
+        corpus.ROOT .. "/.codriver_messages-evil/x.md",
+        corpus.ROOT .. "/src/a.lua",
+      }) do
+        local result = write("Write", path)
+        assert.are.equal("deny", result.permission, path)
+        assert.is_truthy(result.reason:find("only under .dross/", 1, true), result.reason)
+      end
+    end)
+
+    it("names the inbox in the refusal that lists where a navigator may write", function()
+      local result = write("Write", corpus.ROOT .. "/src/a.lua")
+      assert.is_truthy(result.reason:find(".codriver_messages/ message inbox", 1, true), result.reason)
+    end)
+
+    it("drops the root when the folder is itself a symlink, out of the project or into it", function()
+      for _, target in ipairs({ "/elsewhere", corpus.ROOT .. "/src", corpus.ROOT }) do
+        local ctx = ctx_with({ [corpus.INBOX] = target })
+        assert.are.same({}, inbox_roots(corpus.session(), ctx), target)
+        assert.are.equal("deny", write("Write", corpus.INBOX .. "/x.md", nil, ctx).permission, target)
+        assert.are.equal("deny", write("Write", target .. "/x.md", nil, ctx).permission, target)
+      end
+      local dangling = ctx_with({ [corpus.INBOX] = false })
+      assert.are.same({}, inbox_roots(corpus.session(), dangling))
+      assert.are.equal("deny", write("Write", corpus.INBOX .. "/x.md", nil, dangling).permission)
+    end)
+
+    it("keys the inbox to the served folder, not Claude's cwd", function()
+      local sub = corpus.ROOT .. "/sub"
+      local ctx = ctx_with({}, { cwd = sub, project_root = sub })
+      assert.are.equal("deny", write("Write", sub .. "/.codriver_messages/x.md", nil, ctx).permission)
+      assert.are.equal("deny", write("Write", ".codriver_messages/x.md", nil, ctx).permission)
+      assert.are.equal("allow", write("Write", corpus.INBOX .. "/x.md", nil, ctx).permission)
+      assert.are.equal("allow", write("Write", "../.codriver_messages/x.md", nil, ctx).permission)
+    end)
+
+    it("still allows when project_dir sits behind a symlinked parent (/tmp -> /private/tmp)", function()
+      local session = session_at("/tmp/proj")
+      local ctx = ctx_with({ ["/tmp"] = "/private/tmp" }, { cwd = "/tmp/proj", project_root = "/tmp/proj" })
+      assert.are.equal("allow", write("Write", "/tmp/proj/.codriver_messages/x.md", session, ctx).permission)
+      assert.are.equal("allow", write("Write", "/private/tmp/proj/.codriver_messages/x.md", session, ctx).permission)
+      assert.are.equal("allow", write("Edit", ".codriver_messages/replies/x.md.reply.md", session, ctx).permission)
+      assert.are.equal("/private/tmp/proj/.codriver_messages", inbox_roots(session, ctx)[1].path)
+    end)
+
+    it("gives no inbox root to a session without an absolute project_dir", function()
+      for _, project_dir in ipairs({ false, "", "repo", 42 }) do
+        local session = session_at(project_dir or nil)
+        assert.are.same({}, inbox_roots(session, corpus.ctx()), tostring(project_dir))
+        assert.are.equal("deny", write("Write", MESSAGE, session).permission, tostring(project_dir))
+      end
+    end)
+
+    it("refuses an unlinked Claude held to sessions serving different folders (intersection)", function()
+      local sub = corpus.ROOT .. "/sub"
+      local ctx = ctx_with({}, { cwd = sub, project_root = sub })
+      local sessions = { session_at(corpus.ROOT), session_at(sub) }
+      local function unlinked(path, list)
+        return decision.decide_unlinked({ tool = "Write", tool_input = { file_path = path } }, list or sessions, ctx)
+      end
+      assert.are.equal("deny", unlinked(corpus.INBOX .. "/x.md").permission)
+      assert.are.equal("deny", unlinked(sub .. "/.codriver_messages/x.md").permission)
+      assert.are.equal("deny", unlinked(".dross/gate/x").permission)
+      -- Not vacuous: two sessions serving the same folder do allow its inbox.
+      local same = { session_at(sub), session_at(sub) }
+      assert.are.equal("allow", unlinked(sub .. "/.codriver_messages/x.md", same).permission)
+      assert.are.equal("deny", unlinked(".dross/gate/x", same).permission)
+    end)
+
+    it("leaves the driver role allowing every case, as before the inbox", function()
+      local sub = corpus.ROOT .. "/sub"
+      local cases = {
+        { MESSAGE },
+        { ".codriver_messages/20261204T101500-0001.md" },
+        { REPLY },
+        { corpus.INBOX },
+        { ".codriver_messages/../src/a.lua" },
+        { ".codriver_messages/link/x" },
+        { corpus.ROOT .. "/.codriver_messages-evil/x.md" },
+        { corpus.INBOX .. "/x.md", nil, ctx_with({ [corpus.INBOX] = "/elsewhere" }) },
+        { sub .. "/.codriver_messages/x.md", nil, ctx_with({}, { cwd = sub, project_root = sub }) },
+        { "/tmp/proj/.codriver_messages/x.md", "/tmp/proj", ctx_with({ ["/tmp"] = "/private/tmp" }) },
+        { MESSAGE, false },
+        { ".dross/gate/x" },
+      }
+      for _, case in ipairs(cases) do
+        local path, project_dir, ctx = case[1], case[2], case[3]
+        local driver = session_at(project_dir == nil and corpus.ROOT or (project_dir or nil), "driver")
+        for _, tool in ipairs(WRITE_TOOLS) do
+          assert.are.equal("allow", write(tool, path, driver, ctx).permission, tool .. " " .. path)
+        end
+      end
+      local drivers = { session_at(corpus.ROOT, "driver"), session_at(corpus.ROOT .. "/sub", "driver") }
+      assert.are.equal(
+        "allow",
+        decision.decide_unlinked(
+          { tool = "Write", tool_input = { file_path = corpus.INBOX .. "/x.md" } },
+          drivers,
+          corpus.ctx()
+        ).permission
+      )
     end)
   end)
 

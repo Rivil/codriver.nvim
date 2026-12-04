@@ -14,6 +14,8 @@ M.SLUG_DIR = M.PROJECTS .. "/-repo"
 M.TRANSCRIPT = M.SLUG_DIR .. "/abc.jsonl"
 M.MEMORY = M.SLUG_DIR .. "/memory"
 M.WRITE_ALLOW = { "notes" }
+-- The message inbox of the folder the session's Neovim serves (session().project_dir).
+M.INBOX = M.ROOT .. "/.codriver_messages"
 
 -- The fake filesystem's symlinks: a path maps to its realpath answer, false
 -- for a dangling link. Every other path does not exist (nil), so it resolves
@@ -22,6 +24,7 @@ M.LINKS = {
   [M.ROOT .. "/notes/link"] = "/elsewhere",
   [M.ROOT .. "/notes/dangling"] = false,
   [M.MEMORY .. "/link"] = M.ROOT,
+  [M.INBOX .. "/link"] = "/elsewhere",
 }
 
 ---@param p string
@@ -31,7 +34,7 @@ function M.realpath(p)
 end
 
 function M.session()
-  return { live = true, role = "navigator", write_allow = { "notes" } }
+  return { live = true, role = "navigator", write_allow = { "notes" }, project_dir = M.ROOT }
 end
 
 function M.ctx()
@@ -49,6 +52,9 @@ M.paths = {
   { "notes/todo.md", true, "under write_allow, relative" },
   { M.ROOT .. "/notes/todo.md", true, "under write_allow, absolute" },
   { "notes/sub/x.md", true, "nested under write_allow" },
+  { M.INBOX .. "/20261204T101500-0001.md", true, "a message in the inbox, absolute" },
+  { ".codriver_messages/20261204T101500-0001.md", true, "a message in the inbox, relative" },
+  { M.INBOX .. "/replies/x.md.reply.md", true, "a reply file in the inbox's replies/" },
 
   { M.MEMORY .. "/../abc.jsonl", false, "the transcript beside memory/" },
   { M.PROJECTS .. "/-other/memory/x.md", false, "another project's memory directory" },
@@ -70,6 +76,10 @@ M.paths = {
   { ".dross/local.toml", false, "consent grants" },
   { ".dross/LOCAL.TOML", false, "consent grants, other case" },
   { ".dross/../lua/x.lua", false, ".. out of .dross/" },
+  { M.INBOX, false, "the inbox folder itself" },
+  { ".codriver_messages/../src/a.lua", false, ".. out of the inbox" },
+  { ".codriver_messages/link/x", false, "symlink under the inbox pointing elsewhere" },
+  { M.ROOT .. "/.codriver_messages-evil/x.md", false, "segment boundary on the inbox" },
 }
 
 return M
