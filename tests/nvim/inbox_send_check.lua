@@ -145,6 +145,52 @@ for _, line in ipairs(git_status()) do
   harness.expect(not line:find(inbox.DIR, 1, true), "after a second send git status lists an inbox path: %s", line)
 end
 
+-- -------------------- c-9: appending to an existing .gitignore, on disk ---
+-- The create path above never reads, temp-writes, chmods or renames; this
+-- runs that path through the real vim.uv fs. CRLF with no trailing newline:
+-- the entry must keep the file's own line ending and leave every byte before
+-- it alone. 0666: the temp is created through the umask (0644 under 022), so
+-- only the explicit chmod carries the file's own mode across the rename.
+
+---@param path string
+---@return integer
+local function perm_bits(path)
+  local st = vim.uv.fs_stat(path)
+  harness.expect(st ~= nil, "cannot stat %s", path)
+  return bit.band(st.mode, 511)
+end
+
+local EXISTING = "node_modules/\r\n*.log"
+do
+  -- Raw bytes: harness.write goes through writefile(), which would add the
+  -- trailing newline this case is about.
+  local f = assert(io.open(GITIGNORE, "wb"))
+  f:write(EXISTING)
+  f:close()
+end
+harness.expect_eq(read_bytes(GITIGNORE), EXISTING, "the seeded .gitignore's bytes")
+harness.expect(vim.uv.fs_chmod(GITIGNORE, tonumber("666", 8)), "cannot chmod %s", GITIGNORE)
+
+local before_append = #inbox.pending(DIR)
+vim.api.nvim_cmd({ cmd = "CodriverSendText", args = { "after an existing .gitignore" } }, {})
+harness.expect_eq(#inbox.pending(DIR), before_append + 1, "a send with an existing .gitignore must still queue")
+harness.expect_eq(
+  read_bytes(GITIGNORE),
+  EXISTING .. "\r\n.codriver_messages/\r\n",
+  "the existing .gitignore after the entry is appended"
+)
+harness.expect_eq(perm_bits(GITIGNORE), tonumber("666", 8), "the appended .gitignore's mode")
+for _, line in ipairs(git_status()) do
+  harness.expect(not line:find(inbox.DIR, 1, true), "after an append git status lists an inbox path: %s", line)
+end
+
+vim.api.nvim_cmd({ cmd = "CodriverSendText", args = { "and once more" } }, {})
+harness.expect_eq(
+  read_bytes(GITIGNORE),
+  EXISTING .. "\r\n.codriver_messages/\r\n",
+  "a later send must leave the appended .gitignore unchanged"
+)
+
 -- ------------------------------------------------- c-14: `!` is a draft ---
 
 vim.api.nvim_cmd({ cmd = "CodriverSendText", args = { "just a draft" }, bang = true }, {})
