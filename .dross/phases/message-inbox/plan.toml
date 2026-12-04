@@ -1,4 +1,4 @@
-task_seq = 13
+task_seq = 19
 
 [phase]
   id = "message-inbox"
@@ -214,4 +214,64 @@ Add the codriver-session-hook.lua marker to HOOK_MARKERS; arm() installs it unde
   covers = ["c-10"]
   depends_on = ["t-1", "t-6", "t-9", "t-11"]
   test_contract = ["the section contains inbox.DIR .. `/` read from the module (renaming the folder without the README fails), plus `:CodriverSendText!`, `draft`, `:CodriverReplies`, `:CodriverStatus`, `winbar`, `replies/`, `.gitignore`", "the section says the inbox is used only for a Claude outside Neovim and not in tmux, and never claims tmux or the in-editor terminal queue files (c-13 in the docs)", "the Usage command table has a `:CodriverReplies` row", "the section says review-on-save answers also arrive in :CodriverReplies when the inbox is in use"]
+  status = "done"
+
+[[task]]
+  id = "t-14"
+  wave = 1
+  title = "Assert seq guard across delete-then-send"
+  files = ["tests/codriver/inbox_spec.lua"]
+  description = "Verify FLAG: no test deletes a pending -0001 and sends again in the same second. Add a fake-fs test: three sends in one stamp, delete -0001, send again — the new name is -0004 and sorts after the still-pending -0002/-0003."
+  covers = ["c-12"]
+  test_contract = ["if the last_seq guard in inbox.write (lua/codriver/inbox.lua:354) is removed, the delete-then-send test in inbox_spec fails"]
+  status = "done"
+
+[[task]]
+  id = "t-15"
+  wave = 1
+  title = "Pin draft-file pattern and wait step"
+  files = ["tests/codriver/hook_session_context_spec.lua"]
+  description = "Verify FLAG: DRAFT_HEADING's <name>.draft.md pattern and 'Then wait for the user' in DRAFT_NEVER_ACT are unasserted. Assert both on the fragments and that build() carries them in the draft section."
+  covers = ["c-14"]
+  test_contract = ["if DRAFT_HEADING drops the .draft.md pattern or DRAFT_NEVER_ACT drops 'wait for the user', hook_session_context_spec fails"]
+  status = "done"
+
+[[task]]
+  id = "t-16"
+  wave = 1
+  title = "Exercise .gitignore append on a real disk"
+  files = ["tests/nvim/inbox_send_check.lua"]
+  description = "Verify FLAG: only the create path runs through the real vim.uv default_fs. Seed an existing .gitignore (lines + CRLF/no trailing newline), send twice through real :CodriverSendText, assert original bytes kept, one .codriver_messages/ entry appended, git status clean of message files."
+  covers = ["c-9"]
+  test_contract = ["if the real-fs append path (read, temp write, chmod, rename) loses existing bytes or duplicates the entry, inbox_send_check fails"]
+  status = "done"
+
+[[task]]
+  id = "t-17"
+  wave = 1
+  title = "Unserve the inbox when stop finds no session"
+  files = ["lua/codriver/init.lua", "tests/nvim/inbox_lifecycle_check.lua"]
+  description = "t-11 reviewer FLAG: stop_command returns on already_stopped before unserve_inbox(), so the reply poller and winbar count outlive a session that went down another way. Unserve on already_stopped too (it is idempotent)."
+  covers = ["c-8", "c-16"]
+  test_contract = ["if stop_command skips unserve_inbox on already_stopped, inbox_lifecycle_check sees the winbar count/poller still live after :CodriverStop and fails"]
+  status = "done"
+
+[[task]]
+  id = "t-18"
+  wave = 1
+  title = "Serve the inbox whenever attach brought the server up"
+  files = ["lua/codriver/init.lua", "tests/nvim/attach_cmd_check.lua"]
+  description = "t-11 reviewer FLAG: :CodriverAttachCmd serves the inbox only when attach.run() returns a command, but run() has already started the server before command construction can fail. Serve the inbox whenever a session is serving after run(), command or not."
+  covers = ["c-8", "c-16"]
+  test_contract = ["if :CodriverAttachCmd skips serve_inbox when the server is up but the command build fails, attach_cmd_check fails"]
+  status = "done"
+
+[[task]]
+  id = "t-19"
+  wave = 1
+  title = "Tell Claude when the inbox cannot be read"
+  files = ["scripts/codriver-prompt-hook.lua", "lua/codriver/hook/prompt_context.lua", "tests/codriver/hook_prompt_context_spec.lua", "tests/nvim/prompt_hook_check.lua"]
+  description = "t-10 reviewer FLAG: the prompt hook drops inbox.pending()'s unreadable-folder error, so Claude gets no inbox line and no sign. Carry the error through and add one codriver line saying the inbox could not be read (with the reason); role context still survives."
+  covers = ["c-7"]
+  test_contract = ["if an unreadable .codriver_messages/ yields no inbox line, hook_prompt_context_spec and prompt_hook_check fail"]
   status = "done"

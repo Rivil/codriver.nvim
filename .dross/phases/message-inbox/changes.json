@@ -93,6 +93,101 @@
         }
       ]
     },
+    "t-14": {
+      "files": [
+        "tests/codriver/inbox_spec.lua"
+      ],
+      "commit": "9f8390c",
+      "completed_at": "2026-12-04T15:37:50.87584Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "inbox.write",
+          "loc": "tests/codriver/inbox_spec.lua:227",
+          "what": "pins the per-process seq guard so a send after Claude answers -0001 never retakes it"
+        }
+      ]
+    },
+    "t-15": {
+      "files": [
+        "tests/codriver/hook_session_context_spec.lua"
+      ],
+      "commit": "343ceca",
+      "completed_at": "2026-12-04T15:41:33.564771Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "session_context.DRAFT_HEADING",
+          "loc": "tests/codriver/hook_session_context_spec.lua:95",
+          "what": "ties the draft heading's pattern to the suffix inbox.name writes and pins the wait-for-user step"
+        }
+      ]
+    },
+    "t-16": {
+      "files": [
+        "tests/nvim/inbox_send_check.lua"
+      ],
+      "commit": "b1b9a40",
+      "completed_at": "2026-12-04T15:53:29.872248Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "gitignore.ensure_file",
+          "loc": "tests/nvim/inbox_send_check.lua:148",
+          "what": "runs the existing-.gitignore append through the real fs: CRLF kept, bytes kept, 0666 mode carried by the chmod, no duplicate"
+        }
+      ]
+    },
+    "t-17": {
+      "files": [
+        "lua/codriver/init.lua",
+        "tests/nvim/inbox_lifecycle_check.lua"
+      ],
+      "commit": "b1d02bd",
+      "completed_at": "2026-12-04T16:24:45.253214Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "stop_command",
+          "loc": "lua/codriver/init.lua:322",
+          "what": ":CodriverStop unserves the reply poller and winbar even when the server already went down without codriver"
+        }
+      ]
+    },
+    "t-18": {
+      "files": [
+        "lua/codriver/init.lua",
+        "tests/nvim/attach_cmd_check.lua"
+      ],
+      "commit": "61843b5",
+      "completed_at": "2026-12-04T16:42:13.90125Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "CodriverAttachCmd",
+          "loc": "lua/codriver/init.lua:607",
+          "what": ":CodriverAttachCmd serves the reply poller and winbar whenever the server is listening, even when the command build fails"
+        }
+      ]
+    },
+    "t-19": {
+      "files": [
+        "lua/codriver/hook/prompt_context.lua",
+        "scripts/codriver-prompt-hook.lua",
+        "tests/codriver/hook_prompt_context_spec.lua",
+        "tests/nvim/prompt_hook_check.lua"
+      ],
+      "commit": "37e8632",
+      "completed_at": "2026-12-04T16:49:19.095924Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "inbox_line",
+          "loc": "lua/codriver/hook/prompt_context.lua:338",
+          "what": "an unreadable inbox is named to a linked Claude with its reason instead of passing as empty"
+        }
+      ]
+    },
     "t-2": {
       "files": [
         "lua/codriver/gitignore.lua",
