@@ -520,6 +520,70 @@ describe("codriver", function()
       end)
     end)
 
+    describe(":CodriverSendText", function()
+      local send_module, real_send, sent
+
+      before_each(function()
+        send_module = require("codriver.send")
+        real_send = send_module.send
+        sent = {}
+        send_module.send = function(text, opts)
+          table.insert(sent, { text = text, opts = opts })
+          return true
+        end
+      end)
+
+      after_each(function()
+        send_module.send = real_send
+      end)
+
+      it("goes through codriver.send, never the vendored handler, keeping ! as insert-only", function()
+        codriver.setup({})
+        local handler = assert(handler_for(_G.vim.api, "CodriverSendText"))
+
+        handler({ args = "run the tests", bang = false })
+        handler({ args = "draft", bang = true })
+
+        assert.are.same({
+          { text = "run the tests", opts = { submit = true } },
+          { text = "draft", opts = { submit = false } },
+        }, sent)
+        assert.are.equal(0, #vendor.invoked, "the vendored handler would only reach an in-editor terminal")
+      end)
+
+      it("keeps the vendored nargs and bang, so :CodriverSendText! still parses", function()
+        codriver.setup({})
+        local entry = assert(entry_for(_G.vim.api, "CodriverSendText"))
+        assert.are.equal("+", entry.opts.nargs)
+        assert.is_true(entry.opts.bang)
+      end)
+
+      it("gives review-on-save the same send, so a review reaches a Claude outside Neovim too", function()
+        local autosave = require("codriver.review.autosave")
+        local real_install = autosave.install
+        local installed
+        autosave.install = function(opts)
+          installed = opts
+        end
+
+        local ok, err = pcall(codriver.setup, { review_on_save = true })
+        autosave.install = real_install
+        assert(ok, err)
+
+        assert.is_true(installed.review_on_save)
+        installed.send_to_terminal("review", { submit = true })
+        assert.are.same({ { text = "review", opts = { submit = true } } }, sent)
+      end)
+
+      it("warns and sends nothing for empty text", function()
+        codriver.setup({})
+        handler_for(_G.vim.api, "CodriverSendText")({ args = "", bang = false })
+
+        assert.are.equal(0, #sent)
+        assert.truthy(last_notification():find("no text", 1, true))
+      end)
+    end)
+
     describe("session commands", function()
       it("answers :CodriverStart itself", function()
         codriver.setup({})

@@ -616,6 +616,107 @@ describe("codriver.tmux", function()
     end
   end)
 
+  describe("paste", function()
+    local A = "/tmp/a.sock:1"
+    local B = "/tmp/b.sock:2"
+    local BUFFER = "codriver--tmp-a-sock-1"
+
+    ---A fake whose display-message answers `reply`, recording what each call
+    ---was fed on stdin.
+    local function pasting(reply, handlers)
+      handlers = handlers or {}
+      handlers["display-message"] = handlers["display-message"] or function()
+        return ok(reply)
+      end
+      local f = fake(handlers)
+      f.stdin = {}
+      local run = f.deps.run
+      f.deps.run = function(argv, run_opts)
+        f.stdin[#f.calls + 1] = run_opts.stdin
+        return run(argv, run_opts)
+      end
+      return f
+    end
+
+    it("names the paste buffer after the owner, in plain characters only", function()
+      assert.are.equal(BUFFER, tmux.paste_buffer_name(A))
+    end)
+
+    it("loads the text on stdin, pastes it bracketed with LFs kept, then presses Enter", function()
+      local f = pasting("@3\t" .. A .. "\n")
+      local text = "line one\nline two"
+
+      assert.is_true(f.client:paste("@3", A, text, true).ok)
+
+      local loaded = calls_of(f, "load-buffer")
+      assert.are.same({ { TMUX, "load-buffer", "-b", BUFFER, "-" } }, loaded)
+      -- The text never travels as an argument: tmux bounds command size.
+      for _, argv in ipairs(f.calls) do
+        for _, arg in ipairs(argv) do
+          assert.are_not.equal(text, arg)
+        end
+      end
+      for i, argv in ipairs(f.calls) do
+        if argv[2] == "load-buffer" then
+          assert.are.equal(text, f.stdin[i])
+        end
+      end
+
+      assert.are.same(
+        { { TMUX, "paste-buffer", "-p", "-r", "-d", "-b", BUFFER, "-t", "@3" } },
+        calls_of(f, "paste-buffer")
+      )
+      assert.are.same({ { TMUX, "send-keys", "-t", "@3", "Enter" } }, calls_of(f, "send-keys"))
+      assert_targets_exact(f)
+    end)
+
+    it("pastes without pressing Enter when not submitting", function()
+      local f = pasting("@3\t" .. A .. "\n")
+      assert.is_true(f.client:paste("@3", A, "draft", false).ok)
+      assert.are.equal(1, #calls_of(f, "paste-buffer"))
+      assert.are.equal(0, #calls_of(f, "send-keys"))
+    end)
+
+    for label, reply in pairs({
+      ["another Neovim owns the window"] = "@3\t" .. B .. "\n",
+      ["the window is gone"] = "\n",
+    }) do
+      it("issues nothing when " .. label, function()
+        local f = pasting(reply)
+        assert.is_false(f.client:paste("@3", A, "hi", true).ok)
+        assert.are.equal(0, #calls_of(f, "load-buffer"))
+        assert.are.equal(0, #calls_of(f, "paste-buffer"))
+        assert.are.equal(0, #calls_of(f, "send-keys"))
+      end)
+    end
+
+    it("stops at a failed load, pasting and pressing nothing", function()
+      local f = pasting("@3\t" .. A .. "\n", {
+        ["load-buffer"] = function()
+          return fail("no space")
+        end,
+      })
+      local res = f.client:paste("@3", A, "hi", true)
+      assert.is_false(res.ok)
+      assert.truthy(res.err:find("no space", 1, true))
+      assert.are.equal(0, #calls_of(f, "paste-buffer"))
+      assert.are.equal(0, #calls_of(f, "send-keys"))
+    end)
+
+    it("deletes the loaded buffer and presses nothing when the paste fails", function()
+      local f = pasting("@3\t" .. A .. "\n", {
+        ["paste-buffer"] = function()
+          return fail("can't find pane")
+        end,
+      })
+      local res = f.client:paste("@3", A, "hi", true)
+      assert.is_false(res.ok)
+      assert.truthy(res.err:find("can't find pane", 1, true))
+      assert.are.same({ { TMUX, "delete-buffer", "-b", BUFFER } }, calls_of(f, "delete-buffer"))
+      assert.are.equal(0, #calls_of(f, "send-keys"))
+    end)
+  end)
+
   describe("socket_path", function()
     it("reads #{socket_path} from the session", function()
       local f = fake({

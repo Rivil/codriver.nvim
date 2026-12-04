@@ -18,6 +18,9 @@ local function fake_server(opts)
     sessions = {},
     windows = {}, -- id -> { session = name, owner = token|nil }
     next_id = 1,
+    buffers = {}, -- paste buffer name -> text loaded on stdin
+    pasted = {}, -- { window, text } per paste-buffer
+    keys = {}, -- { window, key } per send-keys
   }
 
   local function ok(stdout)
@@ -105,20 +108,34 @@ local function fake_server(opts)
       s.windows[flag(args, "-t")] = nil
       return ok()
     end,
+    ["load-buffer"] = function(args, stdin)
+      s.buffers[flag(args, "-b")] = stdin
+      return ok()
+    end,
+    ["paste-buffer"] = function(args)
+      local name = flag(args, "-b")
+      s.pasted[#s.pasted + 1] = { window = flag(args, "-t"), text = s.buffers[name] }
+      s.buffers[name] = nil
+      return ok()
+    end,
+    ["send-keys"] = function(args)
+      s.keys[#s.keys + 1] = { window = flag(args, "-t"), key = args[#args] }
+      return ok()
+    end,
   }
 
   s.client = tmux.new({
     exepath = function()
       return opts.missing and "" or "/usr/bin/tmux"
     end,
-    run = function(argv)
+    run = function(argv, run_opts)
       local args = { unpack(argv, 2) }
       table.insert(s.calls, args)
       if opts.fail and opts.fail[args[1]] then
         return err(opts.fail[args[1]])
       end
       local h = handlers[args[1]]
-      return h and h(args) or ok()
+      return h and h(args, run_opts and run_opts.stdin) or ok()
     end,
   })
 
@@ -416,5 +433,78 @@ describe("codriver.tmux_provider", function()
     p.open(CMD, ENV, {})
     assert.are.equal(0, server.count("new-window"))
     assert.truthy(p.take_error():find("permission denied", 1, true))
+  end)
+  describe("send", function()
+    it("pastes into its own window and submits, never launching one", function()
+      local server = fake_server()
+      local other = server.plant("codriver-proj", OTHER)
+      local id = server.plant("codriver-proj", TOKEN)
+      local p = provider_for(server, "/w/proj")
+
+      assert.is_true(p.send("review this", { submit = true }))
+
+      assert.are.same({ { window = id, text = "review this" } }, server.pasted)
+      assert.are.same({ { window = id, key = "Enter" } }, server.keys)
+      assert.are_not.equal(other, server.pasted[1].window)
+      assert.are.equal(0, server.count("new-window"))
+    end)
+
+    it("submits by default and inserts only with submit = false", function()
+      local server = fake_server()
+      server.plant("codriver-proj", TOKEN)
+      local p = provider_for(server, "/w/proj")
+
+      p.send("one")
+      p.send("two", { submit = false })
+
+      assert.are.equal(2, #server.pasted)
+      assert.are.equal(1, #server.keys)
+    end)
+
+    it("normalises CRLF and CR to LF, so the only submit is its own Enter", function()
+      local server = fake_server()
+      server.plant("codriver-proj", TOKEN)
+      local p = provider_for(server, "/w/proj")
+
+      p.send("a\r\nb\rc")
+
+      assert.are.equal("a\nb\nc", server.pasted[1].text)
+    end)
+
+    it("warns, pointing at :CodriverStart, when this Neovim has no Claude window — and launches none", function()
+      local server = fake_server()
+      server.plant("codriver-proj", OTHER)
+      local p = provider_for(server, "/w/proj")
+
+      assert.is_false(p.send("hi"))
+
+      assert.are.equal(0, #server.pasted)
+      assert.are.equal(0, server.count("new-window"))
+      assert.are.equal(vim.log.levels.WARN, notified[1].level)
+      assert.truthy(notified[1].message:find(":CodriverStart", 1, true))
+    end)
+
+    it("reports an ERROR with tmux's own cause when it cannot look its window up", function()
+      local server = fake_server({ fail = { ["list-windows"] = "permission denied" } })
+      local p = provider_for(server, "/w/proj")
+
+      assert.is_false(p.send("hi"))
+
+      assert.are.equal(vim.log.levels.ERROR, notified[1].level)
+      assert.truthy(notified[1].message:find("permission denied", 1, true))
+      assert.are.equal(0, server.count("paste-buffer"))
+    end)
+
+    it("reports an ERROR when the paste fails", function()
+      local server = fake_server({ fail = { ["paste-buffer"] = "can't find pane" } })
+      server.plant("codriver-proj", TOKEN)
+      local p = provider_for(server, "/w/proj")
+
+      assert.is_false(p.send("hi"))
+
+      assert.are.equal(vim.log.levels.ERROR, notified[1].level)
+      assert.truthy(notified[1].message:find("can't find pane", 1, true))
+      assert.are.equal(0, #server.keys)
+    end)
   end)
 end)

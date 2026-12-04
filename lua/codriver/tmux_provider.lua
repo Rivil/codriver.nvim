@@ -160,6 +160,42 @@ function M.session_for(dir)
   return options.session or tmux.session_name(dir)
 end
 
+---Type `text` into this Neovim's Claude window: the tmux counterpart of the
+---vendored send_to_terminal, which needs a buffer the tmux provider never has.
+---Never launches a window — a send with no Claude to receive it is reported,
+---not answered by starting one. Line endings are normalised to LF first, as
+---the vendored send does, so the only submit is the Enter `submit` adds.
+---@param text string
+---@param opts { submit: boolean|nil }|nil `submit` defaults to true
+---@return boolean sent
+function M.send(text, opts)
+  local d = deps()
+  if type(text) ~= "string" or text == "" then
+    d.notify("codriver: nothing to send", vim.log.levels.WARN)
+    return false
+  end
+  local submit = not (opts and opts.submit == false)
+
+  local owner = d.owner()
+  local window, err = d.client:own_window(owner)
+  if err then
+    d.notify("codriver: could not send to Claude in tmux: " .. err, vim.log.levels.ERROR)
+    return false
+  end
+  if not window then
+    d.notify("codriver: no Claude window in tmux for this Neovim — run :CodriverStart", vim.log.levels.WARN)
+    return false
+  end
+
+  local normalized = text:gsub("\r\n", "\n"):gsub("\r", "\n")
+  local res = d.client:paste(window, owner, normalized, submit)
+  if not res.ok then
+    d.notify("codriver: could not send to Claude in tmux: " .. tostring(res.err), vim.log.levels.ERROR)
+    return false
+  end
+  return true
+end
+
 -- --------------------------------------------- the vendored provider shape ---
 
 ---@param _ table vendored terminal config (split side etc.), which tmux has no use for

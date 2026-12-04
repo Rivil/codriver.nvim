@@ -45,7 +45,7 @@ local TIMEOUT_CODE = 124
 ---@field stderr string|nil
 
 ---@class CodriverTmuxDeps
----@field run fun(argv: string[], opts: { timeout: integer }): CodriverTmuxRunResult runs argv (argv[1] is the tmux path); may raise
+---@field run fun(argv: string[], opts: { timeout: integer, stdin: string|nil }): CodriverTmuxRunResult runs argv (argv[1] is the tmux path), feeding `stdin` when set; may raise
 ---@field exepath fun(name: string): string absolute path of `name` on PATH, "" when absent
 ---@field timeout integer|nil per-call timeout in ms; M.TIMEOUT_MS when nil
 
@@ -195,7 +195,7 @@ end
 function M.default_deps()
   return {
     run = function(argv, opts)
-      return vim.system(argv, { text = true, timeout = opts.timeout }):wait()
+      return vim.system(argv, { text = true, timeout = opts.timeout, stdin = opts.stdin }):wait()
     end,
     exepath = function(name)
       return vim.fn.exepath(name)
@@ -218,8 +218,9 @@ end
 ---Run one tmux command. Never raises: a missing binary, a runner that throws,
 ---a timeout and a non-zero exit all come back as `{ ok = false, err = ... }`.
 ---@param args string[] tmux arguments, without the binary
+---@param stdin string|nil fed to tmux's standard input (load-buffer's `-`)
 ---@return { ok: boolean, stdout: string|nil, err: string|nil }
-function Client:run(args)
+function Client:run(args, stdin)
   local exe = self.deps.exepath("tmux")
   if type(exe) ~= "string" or exe == "" then
     return { ok = false, err = "tmux is not on PATH" }
@@ -231,7 +232,7 @@ function Client:run(args)
   end
 
   local timeout = self.deps.timeout or M.TIMEOUT_MS
-  local called, result = pcall(self.deps.run, argv, { timeout = timeout })
+  local called, result = pcall(self.deps.run, argv, { timeout = timeout, stdin = stdin })
   if not called then
     return { ok = false, err = ("tmux %s failed: %s"):format(args[1], tostring(result)) }
   end
@@ -454,6 +455,57 @@ function Client:act_on_owned(sub, window, owner)
   end
   local res = self:run({ sub, "-t", window })
   return { ok = res.ok, err = res.err }
+end
+
+---The paste buffer a send from `owner` goes through. Named per owner so two
+---Neovims sending at once never paste each other's text, and restricted to
+---characters tmux shows plainly in `list-buffers`.
+---@param owner string
+---@return string
+function M.paste_buffer_name(owner)
+  return "codriver-" .. (owner:gsub("[^%w]", "-"))
+end
+
+---Type `text` into Claude's prompt in `window`, if `owner` owns it.
+---
+---The text goes in on stdin (`load-buffer -`), never as an argument, so a
+---large review diff is not bounded by tmux's command size. It is pasted with
+---`-p`, which wraps it in bracketed-paste markers when Claude has asked for
+---them, so its newlines arrive as one pasted block rather than as early
+---submits; `-r` keeps them as LF (tmux would otherwise turn each into CR, the
+---Enter key); `-d` deletes the buffer once pasted. With `submit`, an Enter
+---follows. A failed step stops the rest, and a loaded buffer the paste never
+---consumed is deleted rather than left behind.
+---@param window string `@<id>`
+---@param owner string
+---@param text string
+---@param submit boolean
+---@return CodriverTmuxResult
+function Client:paste(window, owner, text, submit)
+  local owned, why = self:owns(window, owner)
+  if not owned then
+    return { ok = false, err = why }
+  end
+
+  local buffer = M.paste_buffer_name(owner)
+  local loaded = self:run({ "load-buffer", "-b", buffer, "-" }, text)
+  if not loaded.ok then
+    return { ok = false, err = loaded.err }
+  end
+
+  local pasted = self:run({ "paste-buffer", "-p", "-r", "-d", "-b", buffer, "-t", window })
+  if not pasted.ok then
+    self:run({ "delete-buffer", "-b", buffer })
+    return { ok = false, err = pasted.err }
+  end
+
+  if submit then
+    local entered = self:run({ "send-keys", "-t", window, "Enter" })
+    if not entered.ok then
+      return { ok = false, err = entered.err }
+    end
+  end
+  return { ok = true }
 end
 
 ---Make `window` the current window of its session, if `owner` owns it.

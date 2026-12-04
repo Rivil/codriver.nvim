@@ -34,6 +34,7 @@ local config = require("codriver.config")
 local dross = require("codriver.dross")
 local keymaps = require("codriver.keymaps")
 local ownership = require("codriver.ownership")
+local send = require("codriver.send")
 local session = require("codriver.session")
 local state = require("codriver.hook.state")
 local status = require("codriver.status")
@@ -339,6 +340,19 @@ local function with_server(handler)
   end
 end
 
+---`:CodriverSendText` — the vendored handler's contract (`!` inserts without
+---submitting), sent through codriver.send so a Claude outside Neovim is
+---reached in tmux, or named plainly when it cannot be.
+---@param args { args: string, bang: boolean }
+local function send_text_command(args)
+  local text = args.args
+  if not text or text == "" then
+    notify("codriver: no text to send", vim.log.levels.WARN)
+    return
+  end
+  send.send(text, { submit = not args.bang })
+end
+
 ---Decide what each captured vendored command becomes under its `:Codriver*`
 ---name.
 ---@param name string The vendored command name
@@ -348,6 +362,10 @@ local function decorate(name, entry)
   local owned = OWNED[name]
   if owned then
     return { name = name, handler = owned.handler, opts = { desc = owned.desc } }
+  end
+
+  if name == "ClaudeCodeSendText" then
+    return { name = name, handler = send_text_command, opts = entry.opts }
   end
 
   -- Bound to a local so the `function|string` handler type narrows: a command
@@ -483,7 +501,7 @@ function M.setup(opts)
 
   -- Off unless the project opted in (c-5); gated again per-save on live role
   -- inside autosave.install() itself, since role can flip after setup() runs.
-  autosave.install({ review_on_save = resolved.codriver.review_on_save })
+  autosave.install({ review_on_save = resolved.codriver.review_on_save, send_to_terminal = send.send })
 
   -- Not guarded by first_setup: the vendored setup above just (re-)created the
   -- shutdown augroup with `clear = true`, which wipes any autocmd a previous
