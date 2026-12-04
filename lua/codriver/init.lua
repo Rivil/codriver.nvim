@@ -602,8 +602,11 @@ function M.setup(opts)
   -- would arrive as run()'s `deps`. run() brings the server up itself (c-4).
   -- That Claude runs outside Neovim — the inbox's own case — so the session it
   -- brings up gets the reply poller and indicator a :CodriverStart one does.
+  -- Served on the server, not on run()'s result: the server comes up before
+  -- the command is built, and a build that fails still leaves it listening.
   vim.api.nvim_create_user_command("CodriverAttachCmd", function()
-    if attach.run() then
+    attach.run()
+    if session.snapshot().listening then
       serve_inbox()
     end
   end, { desc = "Copy a shell command that starts a Claude linked to this Neovim" })

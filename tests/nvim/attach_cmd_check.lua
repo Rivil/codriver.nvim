@@ -208,6 +208,43 @@ end
 local stop_ok, stop_err = pcall(vim.cmd, "CodriverStop")
 harness.expect(stop_ok, ":CodriverStop raised: %s", tostring(stop_err))
 
+-- --------------------- a failed command build still serves the inbox ---
+-- run() brings the server up before it builds the command; a newline in an
+-- env value fails the build after that. The server it left listening is a
+-- session all the same, so it gets the reply poller and the winbar.
+
+local replies = require("codriver.replies")
+harness.expect_eq(session.snapshot().listening, false, "the server before the failing :CodriverAttachCmd")
+local vendored_config = require("codriver.vendor.claudecode").state.config
+vendored_config.env.CODRIVER_BAD = "two\nlines"
+local errors = {}
+local real_notify = vim.notify
+vim.notify = function(msg, level, opts)
+  if level == vim.log.levels.ERROR then
+    -- Recorded, not passed on: headless, an ERROR notify raises out of the
+    -- command and would hide what the handler did after it.
+    table.insert(errors, tostring(msg))
+    return
+  end
+  return real_notify(msg, level, opts)
+end
+local bad_ok, bad_err = pcall(vim.cmd, "CodriverAttachCmd")
+vim.notify = real_notify
+vendored_config.env.CODRIVER_BAD = nil
+harness.expect(bad_ok, ":CodriverAttachCmd raised: %s", tostring(bad_err))
+harness.expect(
+  #errors == 1 and errors[1]:find("no attach command", 1, true) ~= nil,
+  "the failing build must raise one 'no attach command' ERROR, got: %s",
+  table.concat(errors, " | ")
+)
+harness.expect_eq(session.snapshot().listening, true, "the server after a failed command build")
+harness.expect(replies.running(), "a failed command build left a listening server with no reply poller")
+harness.expect(vim.o.winbar ~= "", "a failed command build left a listening server with no winbar")
+
+local stop2_ok, stop2_err = pcall(vim.cmd, "CodriverStop")
+harness.expect(stop2_ok, ":CodriverStop raised: %s", tostring(stop2_err))
+harness.expect(not replies.running(), ":CodriverStop left the reply poller running")
+
 harness.ok(
   ":CodriverAttachCmd from cold starts the server and leaves a command in the unnamed register that, pasted into "
     .. table.concat(ran, ", ")
