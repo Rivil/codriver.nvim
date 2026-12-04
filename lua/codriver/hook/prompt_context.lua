@@ -329,39 +329,48 @@ local function effective_role(sessions)
   return navigator and "navigator" or "driver"
 end
 
----The one line naming a linked Claude's unanswered inbox messages (c-7), or
----nil when there are none — or when they cannot be listed: the role context
----must reach Claude whatever the inbox does.
----@param pending (string[]|fun(): string[])|nil
+---The line naming a linked Claude's unanswered inbox messages (c-7), then a
+---line saying the inbox could not be read when the lister returned a reason
+---as its second value — or nil when there is neither. A lister that raises
+---adds nothing: the role context must reach Claude whatever the inbox does.
+---@param pending (string[]|fun(): string[], string|nil)|nil
 ---@return string|nil
 local function inbox_line(pending)
-  local names = pending
+  local names, err = pending, nil
   if type(pending) == "function" then
-    local ok, listed = pcall(pending)
+    local ok, listed, reason = pcall(pending)
     names = ok and listed or nil
+    err = ok and reason or nil
   end
-  if type(names) ~= "table" or #names == 0 then
-    return nil
-  end
+  local lines = {}
+
   local sorted = {}
-  for _, name in ipairs(names) do
+  for _, name in ipairs(type(names) == "table" and names or {}) do
     if type(name) == "string" then
       table.insert(sorted, name)
     end
   end
-  if #sorted == 0 then
-    return nil
+  if #sorted > 0 then
+    -- Every codriver name has a fixed-width stem: a byte sort is send order.
+    table.sort(sorted)
+    local shown = {}
+    for i, name in ipairs(sorted) do
+      shown[i] = span(name)
+    end
+    lines[#lines + 1] = (
+      "codriver: %d unanswered message%s in codriver's inbox, oldest first: %s. "
+      .. "Answer them as codriver's session-start instructions say."
+    ):format(#sorted, #sorted == 1 and "" or "s", table.concat(shown, ", "))
   end
-  -- Every codriver name has a fixed-width stem: a byte sort is send order.
-  table.sort(sorted)
-  local shown = {}
-  for i, name in ipairs(sorted) do
-    shown[i] = span(name)
+
+  -- Silence here would read as "nothing pending" when the inbox is unreadable.
+  if type(err) == "string" and err ~= "" then
+    lines[#lines + 1] = ("codriver: could not read codriver's inbox (%s) — messages may be waiting there unlisted."):format(
+      span(err)
+    )
   end
-  return (
-    "codriver: %d unanswered message%s in codriver's inbox, oldest first: %s. "
-    .. "Answer them as codriver's session-start instructions say."
-  ):format(#sorted, #sorted == 1 and "" or "s", table.concat(shown, ", "))
+
+  return #lines > 0 and table.concat(lines, "\n") or nil
 end
 
 ---The prompt context for a live-session resolution (codriver.hook.live), or

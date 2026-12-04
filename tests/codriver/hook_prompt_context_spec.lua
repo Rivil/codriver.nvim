@@ -485,6 +485,56 @@ describe("codriver.hook.prompt_context", function()
       assert.truthy(raised:find("navigator", 1, true))
     end)
 
+    ---@param text string
+    ---@return string[]
+    local function unreadable_lines(text)
+      local out = {}
+      for _, line in ipairs(lines_of(text)) do
+        if line:find("could not read codriver's inbox", 1, true) then
+          table.insert(out, line)
+        end
+      end
+      return out
+    end
+
+    it("names an inbox that cannot be listed, with the reason, and keeps the role context (c-7)", function()
+      local reason = "cannot list /work/app/.codriver_messages: EACCES: permission denied"
+      local text = prompt_context.build(linked(session, ctx), nil, {
+        pending = function()
+          return {}, reason
+        end,
+      })
+      local found = unreadable_lines(text)
+      assert.are.equal(1, #found)
+      assert.truthy(found[1]:find("`" .. reason .. "`", 1, true), found[1])
+      assert.are.same({}, inbox_lines(text))
+      assert.truthy(text:find(prompt_context.build(linked(session, ctx)), 1, true), "the role context is gone")
+    end)
+
+    it("lists what it could read and still names the unreadable part", function()
+      local reason = "cannot stat /work/app/.codriver_messages/b.md: EACCES: permission denied"
+      local text = prompt_context.build(linked(driver, ctx), nil, {
+        pending = function()
+          return { "a.md" }, reason
+        end,
+      })
+      local listed, unreadable = inbox_lines(text), unreadable_lines(text)
+      assert.are.equal(1, #listed)
+      assert.truthy(listed[1]:find("1 unanswered message in", 1, true))
+      assert.are.equal(1, #unreadable)
+      assert.truthy(unreadable[1]:find(reason, 1, true))
+      assert.truthy(text:find(prompt_context.DRIVER_TEXT, 1, true))
+    end)
+
+    it("an unlinked Claude hears nothing of an unreadable inbox", function()
+      local text = prompt_context.build(unlinked({ session }, ctx), nil, {
+        pending = function()
+          return {}, "cannot list: EACCES"
+        end,
+      })
+      assert.are.same({}, unreadable_lines(text))
+    end)
+
     it("lists the inbox as codriver's message inbox, not as a write_allow entry (c-3)", function()
       local text = prompt_context.build(linked(session, ctx))
       local line
