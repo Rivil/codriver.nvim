@@ -65,10 +65,12 @@ end
 -- 1. Ordering, proven against the real install() rather than a recorder that
 -- stands in for it: wrapped, not replaced, so the file on disk is real too.
 local events = {}
+local installed_events = {}
 local real_install = claude_settings.install
-claude_settings.install = function(path, command, hook_event)
+claude_settings.install = function(path, command, hook_event, matcher)
   table.insert(events, "claude_settings.install")
-  return real_install(path, command, hook_event)
+  table.insert(installed_events, hook_event or "PreToolUse")
+  return real_install(path, command, hook_event, matcher)
 end
 
 local provider = {
@@ -95,14 +97,20 @@ require("codriver").setup({
 vim.cmd("CodriverStart")
 
 harness.expect(
-  #events == 4
+  #events == 5
     and events[1] == "claude_settings.install"
     and events[2] == "claude_settings.install"
     and events[3] == "claude_settings.install"
-    and events[4] == "terminal.open",
-  "expected [claude_settings.install x3, terminal.open] (PreToolUse + Stop + UserPromptSubmit, then the "
-    .. "terminal), got %s",
+    and events[4] == "claude_settings.install"
+    and events[5] == "terminal.open",
+  "expected [claude_settings.install x4, terminal.open] (PreToolUse + Stop + UserPromptSubmit + SessionStart, "
+    .. "then the terminal), got %s",
   vim.inspect(events)
+)
+harness.expect(
+  vim.deep_equal(installed_events, { "PreToolUse", "Stop", "UserPromptSubmit", "SessionStart" }),
+  "expected the installs in order PreToolUse, Stop, UserPromptSubmit, SessionStart, got %s",
+  vim.inspect(installed_events)
 )
 
 -- 3. The registration lands at vim.fn.getcwd() under the default

@@ -262,4 +262,98 @@ describe("codriver.hook.claude_settings", function()
       assert.is_truthy(section(merged, "hooks", "Stop"):find('"hooks": []', 1, true))
     end)
   end)
+  -- The SessionStart hook (c-5, c-6, c-15): one codriver entry, matched on the
+  -- sources a session starts from, leaving every other array untouched.
+  describe("SessionStart", function()
+    local SESSION_COMMAND = "nvim --clean -l /new/root/scripts/codriver-session-hook.lua"
+    local STALE_SESSION = "nvim --clean -l /old/root/scripts/codriver-session-hook.lua"
+    local MATCHER = claude_settings.SESSION_START_MATCHER
+
+    local function entry(command, matcher)
+      return { matcher = matcher, hooks = { { type = "command", command = command } } }
+    end
+
+    local function merge(existing)
+      return claude_settings.merge(existing, SESSION_COMMAND, "SessionStart", MATCHER)
+    end
+
+    local function session_entries(doc)
+      local out = {}
+      for _, e in ipairs(doc.hooks.SessionStart) do
+        if e.hooks[1].command:find("codriver%-session%-hook%.lua") then
+          table.insert(out, e)
+        end
+      end
+      return out
+    end
+
+    it("merging twice leaves exactly one codriver SessionStart entry", function()
+      local once = merge(nil)
+      local twice = merge(once)
+      assert.are.equal(1, #twice.hooks.SessionStart)
+      assert.are.equal(1, #session_entries(twice))
+      assert.are.equal(SESSION_COMMAND, twice.hooks.SessionStart[1].hooks[1].command)
+    end)
+
+    it("keeps a user's own SessionStart entry and replaces a codriver entry with another root", function()
+      local user = entry("~/bin/codriver-session-notes.sh", "startup")
+      local doc = merge({ hooks = { SessionStart = { user, entry(STALE_SESSION, MATCHER) } } })
+      assert.are.equal(2, #doc.hooks.SessionStart)
+      assert.are.same(user, doc.hooks.SessionStart[1])
+      assert.are.same({ entry(SESSION_COMMAND, MATCHER) }, session_entries(doc))
+    end)
+
+    it("does not take codriver-session-notes.sh for codriver's, and no marker matches another's script", function()
+      local notes = entry("~/bin/codriver-session-notes.sh", "*")
+      local doc = merge({ hooks = { SessionStart = { notes } } })
+      assert.are.same(notes, doc.hooks.SessionStart[1])
+      assert.are.equal(2, #doc.hooks.SessionStart)
+      -- A session-hook entry under PreToolUse is codriver's (stale) and gets
+      -- replaced there; the PreToolUse script under SessionStart likewise —
+      -- but a SessionStart merge never touches the PreToolUse array.
+      local pre = { entry("nvim --clean -l /r/scripts/codriver-hook.lua", "*") }
+      local merged = merge({ hooks = { PreToolUse = pre, SessionStart = {} } })
+      assert.are.same(pre, merged.hooks.PreToolUse)
+      assert.is_nil(("codriver-session-hook.lua"):find("codriver%-hook%.lua"))
+      assert.is_nil(("codriver-session-hook.lua"):find("codriver%-prompt%-hook%.lua"))
+      assert.is_nil(("codriver-session-hook.lua"):find("codriver%-review%-hook%.lua"))
+    end)
+
+    it("leaves PreToolUse, Stop and UserPromptSubmit byte-identical", function()
+      local existing = {
+        hooks = {
+          PreToolUse = { entry("nvim --clean -l /r/scripts/codriver-hook.lua", "*"), entry("mine.sh", "Bash") },
+          Stop = { entry("nvim --clean -l /r/scripts/codriver-review-hook.lua", "*") },
+          UserPromptSubmit = { entry("nvim --clean -l /r/scripts/codriver-prompt-hook.lua", "*") },
+        },
+      }
+      local before = claude_settings.encode(existing)
+      local after = claude_settings.encode(merge(existing))
+      for _, event in ipairs({ "PreToolUse", "Stop", "UserPromptSubmit" }) do
+        local function slice(text)
+          return text:match('("' .. event .. '": %b[])')
+        end
+        assert.is_not_nil(slice(before), event)
+        assert.are.equal(slice(before), slice(after), event)
+      end
+    end)
+
+    it("registers a matcher that admits startup, resume and clear", function()
+      local doc = merge(nil)
+      local matcher = doc.hooks.SessionStart[1].matcher
+      assert.are.equal(MATCHER, matcher)
+      local admitted = {}
+      for source in matcher:gmatch("[^|]+") do
+        admitted[source] = true
+      end
+      for _, source in ipairs({ "startup", "resume", "clear" }) do
+        assert.is_true(admitted[source], source)
+      end
+    end)
+
+    it("keeps the wildcard matcher for every other event", function()
+      assert.are.equal("*", claude_settings.merge(nil, NEW_COMMAND).hooks.PreToolUse[1].matcher)
+      assert.are.equal("*", claude_settings.merge(nil, NEW_COMMAND, "Stop").hooks.Stop[1].matcher)
+    end)
+  end)
 end)
