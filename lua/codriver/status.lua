@@ -21,6 +21,7 @@ local M = {}
 ---@field connected boolean Whether a client has completed the WebSocket handshake.
 ---@field client_count integer|nil How many clients are attached.
 ---@field lockfile string|nil Path of the lockfile advertising this session.
+---@field inbox_pending integer|nil How many messages wait unanswered in the inbox.
 
 ---Phrasings deliberately share no stem. "not connected" and "connected" differ
 ---by a word that a substring match cannot see, and a status line that reads as
@@ -29,14 +30,29 @@ local M = {}
 local WAITING = "waiting for Claude"
 local ATTACHED = "Claude attached"
 
+---The inbox suffix, or "" with nothing pending — so a session without
+---messages reads exactly as it did before the inbox existed (c-8).
+---@param pending integer|nil
+---@return string
+local function inbox_suffix(pending)
+  if type(pending) ~= "number" or pending <= 0 then
+    return ""
+  end
+  return (" — %d unanswered message%s"):format(pending, pending == 1 and "" or "s")
+end
+
 ---Render a session snapshot as the `:CodriverStatus` line.
 ---@param snapshot CodriverStatusSnapshot
 ---@return string
 function M.describe(snapshot)
   snapshot = snapshot or {}
 
+  -- Messages queue even with no session or no Claude (locked: no_claude_send),
+  -- so the count rides on every state's line.
+  local inbox = inbox_suffix(snapshot.inbox_pending)
+
   if not snapshot.listening then
-    return "codriver: no session — :CodriverStart to open one"
+    return "codriver: no session — :CodriverStart to open one" .. inbox
   end
 
   local where = snapshot.port and ("listening on port %d"):format(snapshot.port) or "listening (port unknown)"
@@ -61,7 +77,7 @@ function M.describe(snapshot)
     line = line .. " (lockfile missing)"
   end
 
-  return line
+  return line .. inbox
 end
 
 return M

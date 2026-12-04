@@ -22,6 +22,7 @@ local DRIVER_LABEL = "writing"
 M.highlights = {
   CodriverNavigator = { fg = "#61afef", bold = true },
   CodriverDriver = { fg = "#e06c75", bold = true },
+  CodriverInbox = { fg = "#e5c07b", bold = true },
 }
 
 ---@class CodriverStatuslineComponent
@@ -38,6 +39,17 @@ function M.component(role)
   end
 
   return { text = NAVIGATOR_LABEL, highlight = "CodriverNavigator" }
+end
+
+---Render the unanswered-message count, or nil when there is nothing pending —
+---so a winbar with an empty inbox renders exactly the role (c-8).
+---@param count integer|nil
+---@return CodriverStatuslineComponent|nil
+function M.inbox_component(count)
+  if type(count) ~= "number" or count <= 0 then
+    return nil
+  end
+  return { text = ("%d unanswered"):format(count), highlight = "CodriverInbox" }
 end
 
 return M
