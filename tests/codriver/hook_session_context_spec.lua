@@ -92,8 +92,23 @@ describe("codriver.hook.session_context", function()
     assert.truthy(session_context.DRAFT_SHOW:find("Show", 1, true))
   end)
 
+  it("DRAFT_HEADING: tells a draft apart by the exact suffix codriver writes drafts under (c-14)", function()
+    at(session_context.DRAFT_HEADING)
+    -- The heading is the only thing telling Claude which files are drafts, so
+    -- its pattern must be the writer's real draft suffix, and match no message.
+    local suffix = session_context.DRAFT_HEADING:match("`<name>(%.[^`]+)`")
+    assert.is_not_nil(suffix, "DRAFT_HEADING names no `<name>.<suffix>` pattern")
+    local now = 1796379010
+    local draft, message = inbox.name(now, 1, true), inbox.name(now, 1, false)
+    assert.are.equal(suffix, draft:sub(-#suffix), "the heading's pattern is not the written draft suffix")
+    assert.are_not.equal(suffix, message:sub(-#suffix), "the heading's pattern also matches a message")
+    assert.is_true(inbox.is_draft(draft))
+    assert.is_false(inbox.is_draft(message))
+  end)
+
   it("DRAFT_NEVER_ACT: a draft is never acted on and gets no reply (c-14)", function()
     at(session_context.DRAFT_NEVER_ACT)
+    assert.truthy(session_context.DRAFT_NEVER_ACT:find("wait for the user", 1, true))
     assert.truthy(session_context.DRAFT_NEVER_ACT:find("never act on it", 1, true))
     assert.truthy(session_context.DRAFT_NEVER_ACT:find("no reply", 1, true))
   end)
