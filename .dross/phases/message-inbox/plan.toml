@@ -1,0 +1,295 @@
+task_seq = 13
+
+[phase]
+  id = "message-inbox"
+
+[[task]]
+  id = "t-1"
+  wave = 1
+  title = "Add inbox core: names, atomic write, pending"
+  files = ["lua/codriver/inbox.lua", "tests/codriver/inbox_spec.lua"]
+  description = """
+New pure module (no vim.* at require time, fs injected), shared by Neovim and the hook scripts: DIR = ".codriver_messages", REPLIES = "replies", dir(project_dir), name(now, seq, draft) -> `<UTC yyyymmddTHHMMSS>-<4-digit seq>.md` / `.draft.md`.
+write(dir, text, {draft}): mkdir -p, write a dot-prefixed temp, reserve the final name by creating `.<final>.lock` with O_EXCL, confirm the final name is free, rename the temp onto it, unlink the lock; a held lock or taken name bumps seq.
+pending(dir) = sorted non-dot `*.md` regular files directly in dir; is_draft(name); reply_name(msg) = `<msg>.reply.md` with message_for_reply() its inverse; sent(name) -> the text this Neovim queued (in-memory, for reply headers).
+"""
+  covers = ["c-11", "c-12", "c-14", "c-15"]
+  test_contract = [
+    "a fake fs listing the folder between temp write and rename sees only dot-prefixed names (temp and lock), and pending() returns {} at that moment (c-11)",
+    "rename fails -> write returns false + reason, no non-dot file left, temp and lock removed",
+    "three writes in one fake second -> -0001, -0002, -0003 and pending() returns them in that order; a write in the next second sorts after all three (c-12)",
+    "names from strictly increasing (stamp, seq) pairs crossing seq 0009->0010, drafts mixed in, come back from pending() in generation order — a numeric/alpha sort mismatch fails",
+    "two writers interleaved on the same fake second (A takes `.X-0001.md.lock`, B then tries) -> B lands on -0002 and both messages' bytes survive; a check-then-rename without the O_EXCL lock fails this",
+    "a stale `.X-0001.md.lock` left by a crashed writer -> the next write skips to -0002, never blocks and never overwrites; the stale lock is never counted by pending()",
+    "folder already holds `<same second>-0001.md` (restarted Neovim) -> new message is -0002, existing file's bytes unchanged",
+    "seq 9999 taken within one second -> write returns false, never wraps to 0000",
+    "name({2026,12,4,10,10,10}, 7, false) == `20261204T101010-0007.md`; draft=true gives `20261204T101010-0007.draft.md`",
+    "pending() excludes `.x.md`, `x.txt`, a directory named `y.md`, `replies/` and its contents; includes `x.draft.md`; is_draft tells the two apart by name (c-14, c-15)",
+    "reply_name(`…-0002.md`) == `…-0002.md.reply.md`; message_for_reply inverts it; message_for_reply(`x.md`) is nil",
+    "written bytes equal input for multi-line UTF-8 with and without a trailing newline",
+    "name() is UTC: a fake clock at +05:00 still yields the UTC stamp",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-2"
+  wave = 1
+  title = "Idempotent .gitignore entry for the inbox"
+  files = ["lua/codriver/gitignore.lua", "tests/codriver/gitignore_spec.lua"]
+  description = """
+Pure ensure(text|nil) -> new text, or nil when the folder is already ignored. ensure_file(project_dir) writes atomically (temp + rename), creating .gitignore when absent, and returns false + reason instead of raising.
+"""
+  covers = ["c-9"]
+  test_contract = [
+    "nil -> exactly `.codriver_messages/\\n`",
+    "`node_modules` with no trailing newline -> `node_modules\\n.codriver_messages/\\n`, never glued onto the last line",
+    "already ignored as `.codriver_messages/`, `/.codriver_messages/`, `.codriver_messages`, `/.codriver_messages`, or any of these with surrounding whitespace -> nil",
+    "`# .codriver_messages/`, `!.codriver_messages/` and `.codriver_messages/foo` do not count -> still appends",
+    "CRLF file -> existing lines byte-identical, entry appended with CRLF",
+    "ensure(ensure(x)) == nil for every fixture (no duplicate on later sends)",
+    "ensure_file on an unwritable dir -> false + reason, no raise",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-3"
+  wave = 1
+  title = "Format inbox count in status and statusline"
+  files = ["lua/codriver/status.lua", "lua/codriver/statusline.lua", "tests/codriver/status_spec.lua", "tests/codriver/statusline_spec.lua"]
+  description = """
+status.describe() appends `N unanswered message(s)` when snapshot.inbox_pending > 0. statusline gains inbox_component(count), nil at 0. Both stay pure.
+"""
+  covers = ["c-8"]
+  test_contract = [
+    "inbox_pending nil or 0 -> describe() byte-identical to the pre-phase string for every existing fixture (no `inbox`/`unanswered`/`message` substring)",
+    "inbox_pending 1 -> contains `1 unanswered message`; 3 -> `3 unanswered messages`",
+    "listening=false with inbox_pending=2 still says `no session` and carries the count (no_claude_send)",
+    "inbox_component(0) and inbox_component(nil) -> nil; inbox_component(2).text contains `2`",
+    "statusline.component(role) is deep-equal to its pre-phase output for both roles",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-4"
+  wave = 2
+  title = "Ship the inbox watch script and command"
+  files = ["scripts/codriver-inbox-watch.lua", "lua/codriver/inbox.lua", "tests/codriver/inbox_spec.lua", "tests/nvim/inbox_watch_check.lua"]
+  description = """
+`nvim --clean -l` script that polls inbox.pending(<folder>) about once a second and exits 0, printing the names, as soon as any are pending. inbox.watch_command(project_dir) builds the one shell-quoted string the hook allows and Claude is told to run; the plugin root comes from the module's own path.
+"""
+  covers = ["c-5", "c-11"]
+  depends_on = ["t-1"]
+  test_contract = [
+    "every check spawns exactly inbox.watch_command(sandbox) via vim.system — the string Claude is handed, not the script path",
+    "empty folder -> process still running after 3 s",
+    "message renamed in at T -> exits 0 by T + 2 s, stdout names it",
+    "message already pending at start -> exits within 0.5 s",
+    "only a dot-temp, a `.x.md.lock`, `replies/x.md.reply.md` and `notes.txt` present -> still running after 3 s (c-11)",
+    "folder missing at start -> keeps polling with no non-zero exit, and exits once a message appears",
+    "spec: watch_command for a plugin root holding a space and a `'` splits under sh to exactly [nvim, --clean, -l, <script>, <folder>]; the named script exists on disk",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-5"
+  wave = 2
+  title = "Open the inbox folder to navigator writes"
+  files = ["lua/codriver/hook/decision.lua", "tests/codriver/fixtures/write_corpus.lua", "tests/codriver/hook_decision_spec.lua"]
+  description = """
+writable_roots() gains an `inbox` root at inbox.dir(session.project_dir) — the folder Neovim serves, not Claude's cwd — descendants only, resolved through ctx.realpath; a root whose own realpath leaves the project is dropped. The write corpus gains inbox paths and links so the existing decide<->prompt bijection covers them.
+"""
+  covers = ["c-3", "c-4", "c-15"]
+  depends_on = ["t-1"]
+  test_contract = [
+    "Write `<P>/.codriver_messages/20261204T101500-0001.md` (relative and absolute), Edit of it, and Write `<P>/.codriver_messages/replies/x.md.reply.md` -> allow while navigator (c-3, c-15)",
+    "Write `<P>/.codriver_messages` (the folder itself) -> deny",
+    "`.codriver_messages/../src/a.lua` -> deny; `.codriver_messages/link/x` with link -> /elsewhere -> deny (c-4)",
+    "the folder itself a symlink to /elsewhere -> Write `<P>/.codriver_messages/x.md` denied",
+    "`<P>/.codriver_messages-evil/x.md` -> deny (segment boundary)",
+    "Claude cwd `<P>/sub`: `<P>/sub/.codriver_messages/x.md` denied, `<P>/.codriver_messages/x.md` allowed",
+    "project_dir behind a symlinked parent (/tmp -> /private/tmp) still allows",
+    "no project_dir on the session -> no inbox root",
+    "unlinked, two sessions with different project_dirs -> refused (intersection); `.dross/gate/x` stays refused",
+    "driver role: every case above behaves as before the phase",
+    "hook_prompt_context_spec's corpus bijection stays green with the new corpus entries",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-6"
+  wave = 2
+  title = "Route outside-Neovim sends into the inbox"
+  files = ["lua/codriver/send.lua", "tests/codriver/send_spec.lua", "tests/nvim/inbox_send_check.lua"]
+  description = """
+Routing: tmux -> paste; valid terminal buffer -> vendored send; a session serving a project -> gitignore.ensure_file, then inbox.write into session.project_dir (draft when submit=false), then notify `queued` (`… no Claude connected yet` when unconnected); otherwise the vendored send.
+Returns true only after the rename; a gitignore or write failure returns false with no message written. OUTSIDE_WARNING is retired. init.lua is untouched (it already maps `!` to submit=false).
+"""
+  covers = ["c-1", "c-2", "c-9", "c-13", "c-14"]
+  depends_on = ["t-1", "t-2"]
+  test_contract = [
+    "spec: tmux configured, serving and connected -> tmux_send called, inbox and gitignore never touched (c-13)",
+    "spec: valid terminal bufnr -> vendored send, no inbox write (c-13)",
+    "spec: no terminal, serving, connected -> one write with the exact text, INFO `queued`, no notify containing `cannot type into its prompt`, returns true (c-1)",
+    "spec: serving, not connected -> queued; notify says no Claude is connected yet (no_claude_send)",
+    "spec: no session serving -> vendored send, nothing written",
+    "spec: submit=false -> draft=true; submit=true -> draft=false (c-14)",
+    "spec: inbox write fails -> returns false, notify names the error, no `queued` (c-2)",
+    "spec: gitignore ensure fails -> no message written, returns false",
+    "check, real git sandbox: :CodriverSendText with multi-line UTF-8 -> one file, bytes equal; `git status --porcelain --untracked-files=all` lists `.gitignore` and nothing under `.codriver_messages/`; a second send leaves exactly one entry line (c-9)",
+    "check: :CodriverSendText! -> exactly one `*.draft.md`",
+    "check (c-2): review-on-save while the folder is unwritable (a regular file squatting the name, or chmod 500) -> snapshot.get unchanged; once fixed, the next save's queued prompt still contains the first change",
+  ]
+  status = "pending"
+
+  [[task.preconditions]]
+    run = "git diff --quiet -- lua/codriver/vendor"
+
+  [[task.preconditions]]
+    run = "command -v git"
+
+[[task]]
+  id = "t-7"
+  wave = 2
+  title = "Ingest Claude's reply files safely"
+  files = ["lua/codriver/replies.lua", "tests/codriver/replies_spec.lua"]
+  description = """
+tick() scans `<folder>/replies/` with fs, sink and notify injected. A regular `<msg>.reply.md` is read only after two consecutive polls see the same size and mtime, appended to the sink under a header naming the message and its queued text (inbox.sent, falling back to the name), then unlinked.
+start/stop own a <=500 ms timer (injectable factory) that also fires on_pending(count) when the pending-message count changes.
+"""
+  covers = ["c-16"]
+  depends_on = ["t-1"]
+  test_contract = [
+    "first sighting not read; second tick with same size/mtime -> read, appended, unlinked",
+    "size grows between ticks -> not read until two equal observations (a partial reply is never read)",
+    "a symlink or directory named `x.md.reply.md`, a dot-temp, `x.txt` -> never read or unlinked",
+    "unlink fails -> not appended again on later ticks; exactly one WARN",
+    "two stable replies in one tick -> appended in name order (newest at bottom)",
+    "header carries the original text when inbox.sent knows it, the message name otherwise",
+    "notify once per reply at INFO; the fake api records no window or focus call",
+    "replies/ missing -> no-op; on_pending fires on 0->2 and 2->0 only; the interval constant is <= 500 ms",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-8"
+  wave = 3
+  title = "Carve rm and watch command into Bash"
+  files = ["lua/codriver/hook/inbox_bash.lua", "lua/codriver/hook/decision.lua", "tests/codriver/hook_inbox_bash_spec.lua", "tests/nvim/enforcement_inbox_check.lua"]
+  description = """
+A navigator Bash branch ahead of bash.evaluate: allows exactly inbox.watch_command(session.project_dir) (whole string, trimmed), and `rm [-f] <path>...` only when every argument is a plain path ([A-Za-z0-9._/-]) whose resolved target t-5's inbox root covers.
+"""
+  covers = ["c-3", "c-4", "c-5", "c-15"]
+  depends_on = ["t-4", "t-5"]
+  test_contract = [
+    "allow: `rm .codriver_messages/a.md`, `rm -f <P>/.codriver_messages/replies/a.md.reply.md`, `rm .codriver_messages/a.md .codriver_messages/b.md` (c-3, c-15)",
+    "refuse: `rm -r`/`-rf`/`-R`/`--recursive`/`-d` on the folder, and `rm .codriver_messages` (c-4)",
+    "refuse: `rm .codriver_messages/a.md src/b.lua` — also names another path (c-4)",
+    "refuse: `../` escapes, `link/x` with link -> outside, `*.md`, `{a,../b}`, `~/x`, `$HOME/x`, quoted or backslashed args, `;`, `&&`, `|`, `>`, newline; `/bin/rm`, `sudo rm`, `command rm`",
+    "watch: the exact builder string is allowed; `<cmd> &`, `<cmd> && rm -rf ~`, `<cmd> /other`, the same script under another root, and another project_dir's string are refused (c-5)",
+    "driver role unaffected; an unlinked Claude gets the carve-out only when every matched session's root agrees",
+    "check through the real scripts/codriver-hook.lua with real on-disk symlinks: Write and rm into a symlink inside the folder are denied and the outside target is byte-identical afterwards; a plain message rm is allowed",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-9"
+  wave = 3
+  title = "Build and emit session-start inbox instructions"
+  files = ["lua/codriver/hook/session_context.lua", "scripts/codriver-session-hook.lua", "tests/codriver/hook_session_context_spec.lua", "tests/nvim/session_hook_check.lua"]
+  description = """
+Pure builder of the SessionStart additionalContext for a linked resolution: the exact watch command, run in the background; per message read it, answer it in the session, write replies/<name>.reply.md, delete the message, re-arm the watch; per draft show it to the user, delete it, wait, never act on it, write no reply.
+The script mirrors the prompt hook: always exit 0, one JSON document or nothing.
+"""
+  covers = ["c-6", "c-14", "c-15"]
+  depends_on = ["t-4"]
+  test_contract = [
+    "linked -> text contains inbox.watch_command(project_dir) verbatim and the word `background`",
+    "the text is built from exported fragments (BACKGROUND, READ, ANSWER, REPLY_PATH, DELETE, REARM, DRAFT_SHOW, DRAFT_NEVER_ACT), one it() each, so deleting any instruction fails",
+    "order: the reply is written before the message is deleted, then the watch is re-armed",
+    "drafts (`.draft.md`) get no reply, are shown, deleted, never acted on (c-14)",
+    "same text for driver and navigator; unlinked and no session -> nil",
+    "check: payload sources `startup`, `resume` and `clear` each print exactly one JSON document with hookEventName `SessionStart`; garbage stdin -> empty stdout, exit 0; no live session -> empty stdout, exit 0",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-10"
+  wave = 4
+  title = "List inbox and pending messages in prompt"
+  files = ["lua/codriver/hook/prompt_context.lua", "scripts/codriver-prompt-hook.lua", "tests/codriver/hook_prompt_context_spec.lua", "tests/nvim/prompt_hook_check.lua"]
+  description = """
+build() takes an injected pending list for a linked Claude in either role and appends one inbox line (count + names, oldest first); the script lists via inbox.pending(inbox.dir(project_dir)). describe() labels the `inbox` root as codriver's message inbox. The shell section lists the inbox rm form and the exact watch command, each gated through decide.
+"""
+  covers = ["c-3", "c-7", "c-11"]
+  depends_on = ["t-5", "t-8"]
+  test_contract = [
+    "pending {`b.md`,`a.md`} -> one line saying 2 and naming a.md before b.md (c-7); same for the driver role",
+    "pending {} or nil -> byte-identical to the pre-phase output for driver and navigator",
+    "unlinked with pending -> no inbox line; a pending lister that raises -> role context still emitted",
+    "navigator writable list has `<P>/.codriver_messages/` described as the message inbox, not as a write_allow entry (c-3)",
+    "the shell section contains the exact watch command and the rm form; with decide stubbed to deny either, that line disappears (the context never promises what the hook refuses)",
+    "check: real folder holding a message, a dot-temp and a reply -> context names only the message, count 1 (c-11); empty folder -> no inbox line; no live session -> empty stdout, exit 0",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-11"
+  wave = 3
+  title = "Wire poller, winbar, status and :CodriverReplies"
+  files = ["lua/codriver/init.lua", "lua/codriver/winbar.lua", "tests/nvim/inbox_lifecycle_check.lua", "tests/nvim/command_surface_check.lua"]
+  description = """
+:CodriverStart starts replies.start() on the serving dir; :CodriverStop and VimLeavePre stop it. The one poller drives both reply ingestion and the winbar repaint via on_pending. The winbar renders role + inbox_component; :CodriverStatus reads a fresh pending count. New :CodriverReplies opens the read-only reply buffer.
+"""
+  covers = ["c-8", "c-11", "c-16"]
+  depends_on = ["t-3", "t-7"]
+  test_contract = [
+    "two message files appear -> within 2 s vim.o.winbar and :CodriverStatus both contain `2`",
+    "both deleted by `Claude` (not via codriver) -> within 2 s winbar equals the role-only render and :CodriverStatus has no `unanswered` — a count cached at send time fails (c-8)",
+    "a dot-prefixed temp or lock alone never raises the winbar count (c-11 through real wiring)",
+    "a reply file appears -> within 2 s a notification, nvim_get_current_win/buf unchanged, file gone, :CodriverReplies shows header + reply; buffer modifiable=false, readonly, buftype=nofile, and `:normal ix` errors (c-16)",
+    "a reply appended to every 300 ms is not read until it stops; the buffer never holds a truncated body",
+    "a second reply appends below the first",
+    "after :CodriverStop a new reply file is still on disk 3 s later (timer stopped)",
+    "command_surface_check: :CodriverReplies is registered, and with no session or replies it opens an empty read-only buffer without raising",
+  ]
+  status = "pending"
+
+  [[task.preconditions]]
+    run = "git diff --quiet -- lua/codriver/vendor"
+
+[[task]]
+  id = "t-12"
+  wave = 4
+  title = "Register the SessionStart hook on arm"
+  files = ["lua/codriver/hook/claude_settings.lua", "lua/codriver/session.lua", "tests/codriver/hook_claude_settings_spec.lua", "tests/nvim/hook_settings_check.lua"]
+  description = """
+Add the codriver-session-hook.lua marker to HOOK_MARKERS; arm() installs it under hooks.SessionStart in the same `nvim --clean -l` shape, with a matcher that admits startup, resume and clear. The end-to-end cross-check lives here: the installed command's output is validated against decide.
+"""
+  covers = ["c-5", "c-6", "c-15"]
+  depends_on = ["t-8", "t-9"]
+  test_contract = [
+    "arm() twice -> exactly one codriver entry in hooks.SessionStart",
+    "a user's own SessionStart entry survives; a codriver entry with another plugin root is replaced",
+    "PreToolUse, Stop and UserPromptSubmit arrays byte-identical before and after",
+    "the registered script path exists on disk; markers do not cross-match, and `codriver-session-notes.sh` is not treated as codriver's",
+    "the registered matcher admits sources startup, resume and clear",
+    "cross-check: run the registered command with a linked navigator session; the watch command, the reply Write path and an rm of a message, as named in the emitted text, each get permission `allow` from decision.decide — an instruction the hook would refuse fails here",
+  ]
+  status = "pending"
+
+[[task]]
+  id = "t-13"
+  wave = 2
+  title = "Document the message inbox in README"
+  files = ["README.md", "tests/codriver/readme_spec.lua"]
+  description = """
+`### Message inbox` under Usage: when :CodriverSendText queues instead of typing, `!` drafts, the folder and its .gitignore entry, what Claude is told at session start, replies and :CodriverReplies, and the pending count in :CodriverStatus/winbar. Add a :CodriverReplies row to the Usage command table.
+"""
+  covers = ["c-10"]
+  depends_on = ["t-1"]
+  test_contract = [
+    "the section contains inbox.DIR .. `/` read from the module (renaming the folder without the README fails), plus `:CodriverSendText!`, `draft`, `:CodriverReplies`, `:CodriverStatus`, `winbar`, `replies/`, `.gitignore`",
+    "the section says the inbox is used only for a Claude outside Neovim and not in tmux, and never claims tmux or the in-editor terminal queue files (c-13 in the docs)",
+    "the Usage command table has a `:CodriverReplies` row",
+  ]
+  status = "pending"

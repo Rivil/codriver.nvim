@@ -1,3 +1,5 @@
+new = [".draft.md", "20261204T101010-0007.md", "20261204T101010-0007.draft.md", ".x.md", "x.txt", "y.md", "x.draft.md", "x.md", "replies/x.md.reply.md", "notes.txt", "x.md.reply.md", ".codriver_messages/a.md", ".codriver_messages/b.md", "b.md", "a.md", "codriver-session-notes.sh"]
+
 [phase]
   id = "message-inbox"
   title = "message-inbox"
@@ -137,3 +139,8 @@
   class = "idempotency"
   outcome = "covered"
   criteria = ["c-9"]
+
+[[deferred]]
+  id = "55ed75a16b61d9b7"
+  text = "Two Neovims serving the same project share one .codriver_messages/ inbox, so each linked Claude's watch also drains the other Neovim's messages and replies may land in the wrong Neovim's reply buffer."
+  why = "Surfaced at plan time for message-inbox; no criterion covers multiple sessions per project, and fixing it needs a spec criterion (e.g. per-session subfolders or an owner tag), not a task."
