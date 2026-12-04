@@ -3,6 +3,7 @@ require("tests.busted_setup")
 local bash = require("codriver.hook.bash")
 local corpus = require("tests.codriver.fixtures.write_corpus")
 local decision = require("codriver.hook.decision")
+local inbox = require("codriver.inbox")
 local prompt_context = require("codriver.hook.prompt_context")
 
 -- build() is pure: everything it lists is checked here against the very
@@ -114,10 +115,22 @@ local function commands(text)
         end
       end
     elseif not driver_only then
-      extend(out, spans_in(line))
+      for _, span in ipairs(spans_in(line)) do
+        -- The inbox rm form names its file by a placeholder; a probe file in
+        -- the folder stands in for it, as build() itself checks it.
+        local command = span:gsub(prompt_context.INBOX_FILE:gsub("%p", "%%%0"), "codriver-probe.md")
+        table.insert(out, command)
+      end
     end
   end
   return out
+end
+
+---Whether `command` is one of the inbox's own (codriver.hook.inbox_bash): run
+---through the carve-out ahead of the read-only allowlist, never by it.
+local function inbox_command(command, project_dir)
+  return command == inbox.watch_command(project_dir)
+    or command:sub(1, #("rm " .. inbox.dir(project_dir) .. "/")) == "rm " .. inbox.dir(project_dir) .. "/"
 end
 
 local function probe(location)
@@ -222,7 +235,9 @@ describe("codriver.hook.prompt_context", function()
       local seen = {}
       for _, command in ipairs(listed) do
         seen[command] = true
-        assert.is_true(bash.evaluate(command, TEST_COMMAND, allow).allow, command)
+        if not inbox_command(command, corpus.ROOT) then
+          assert.is_true(bash.evaluate(command, TEST_COMMAND, allow).allow, command)
+        end
         assert.are.equal(
           "allow",
           decision.decide({ tool = "Bash", tool_input = { command = command } }, with_allow, ctx).permission,
@@ -393,6 +408,145 @@ describe("codriver.hook.prompt_context", function()
       assert.is_truthy(text:find("no write restrictions", 1, true))
       assert.is_nil(text:find("`", 1, true))
       assert.is_truthy(text:find(":CodriverStart", 1, true))
+    end)
+  end)
+  -- The message inbox (c-3, c-7, c-11): the inbox root's label, the inbox's
+  -- shell commands, and one line naming a linked Claude's pending messages.
+  describe("the message inbox", function()
+    local session = navigator()
+    local ctx = corpus.ctx()
+    local driver = navigator({ role = "driver" })
+
+    local function inbox_lines(text)
+      local out = {}
+      for _, line in ipairs(lines_of(text)) do
+        if line:find("unanswered message", 1, true) then
+          table.insert(out, line)
+        end
+      end
+      return out
+    end
+
+    it("names the pending messages in one line, count and names oldest first (c-7)", function()
+      local text = prompt_context.build(linked(session, ctx), nil, { pending = { "b.md", "a.md" } })
+      local found = inbox_lines(text)
+      assert.are.equal(1, #found)
+      assert.truthy(found[1]:find("2 unanswered messages", 1, true))
+      local a, b = found[1]:find("`a.md`", 1, true), found[1]:find("`b.md`", 1, true)
+      assert.is_true(a ~= nil and b ~= nil and a < b, found[1])
+    end)
+
+    it("adds the same line for the driver role", function()
+      local text = prompt_context.build(linked(driver, ctx), nil, { pending = { "b.md", "a.md" } })
+      local found = inbox_lines(text)
+      assert.are.equal(1, #found)
+      assert.truthy(found[1]:find("2 unanswered messages", 1, true))
+      assert.truthy(text:find(prompt_context.DRIVER_TEXT, 1, true))
+    end)
+
+    it("says 1 unanswered message, singular", function()
+      local text = prompt_context.build(linked(session, ctx), nil, { pending = { "a.md" } })
+      assert.truthy(inbox_lines(text)[1]:find("1 unanswered message in", 1, true))
+    end)
+
+    it("adds nothing with no pending messages: byte-identical for driver and navigator", function()
+      for _, s in ipairs({ session, driver }) do
+        local before = prompt_context.build(linked(s, ctx))
+        assert.are.equal(before, prompt_context.build(linked(s, ctx), nil, { pending = {} }))
+        assert.are.equal(before, prompt_context.build(linked(s, ctx), nil, { pending = nil }))
+        assert.are.equal(
+          before,
+          prompt_context.build(linked(s, ctx), nil, {
+            pending = function()
+              return {}
+            end,
+          })
+        )
+        assert.are.same({}, inbox_lines(before))
+      end
+    end)
+
+    it("gives an unlinked Claude no inbox line, and survives a lister that raises", function()
+      local listed = 0
+      local lister = function()
+        listed = listed + 1
+        return { "a.md" }
+      end
+      local text = prompt_context.build(unlinked({ session }, ctx), nil, { pending = lister })
+      assert.are.same({}, inbox_lines(text))
+      assert.truthy(text:find(decision.UNLINKED_NOTE, 1, true))
+
+      local raised = prompt_context.build(linked(session, ctx), nil, {
+        pending = function()
+          error("EACCES: cannot list the inbox")
+        end,
+      })
+      assert.are.equal(prompt_context.build(linked(session, ctx)), raised)
+      assert.truthy(raised:find("navigator", 1, true))
+    end)
+
+    it("lists the inbox as codriver's message inbox, not as a write_allow entry (c-3)", function()
+      local text = prompt_context.build(linked(session, ctx))
+      local line
+      for _, l in ipairs(section(text, prompt_context.WRITES_HEADING)) do
+        if l:find("`" .. corpus.INBOX .. "/`", 1, true) then
+          line = l
+        end
+      end
+      assert.is_not_nil(line, "the inbox is not among the writable locations")
+      assert.truthy(line:find("codriver's message inbox", 1, true), line)
+      assert.is_nil(line:find("write_allow", 1, true), line)
+    end)
+
+    it("lists the exact watch command and the rm form, each allowed by decide", function()
+      local text = prompt_context.build(linked(session, ctx))
+      local watch = inbox.watch_command(corpus.ROOT)
+      local rm_form = "rm " .. corpus.INBOX .. "/" .. prompt_context.INBOX_FILE
+      local shell = table.concat(section(text, prompt_context.SHELL_HEADING), "\n")
+      assert.truthy(shell:find("`" .. watch .. "`", 1, true), shell)
+      assert.truthy(shell:find("`" .. rm_form .. "`", 1, true), shell)
+      local listed = {}
+      for _, command in ipairs(commands(text)) do
+        listed[command] = true
+      end
+      assert.is_true(listed[watch])
+      assert.is_true(listed["rm " .. corpus.INBOX .. "/codriver-probe.md"])
+      for command in pairs(listed) do
+        if inbox_command(command, corpus.ROOT) then
+          local verdict = decision.decide({ tool = "Bash", tool_input = { command = command } }, session, ctx)
+          assert.are.equal("allow", verdict.permission, command)
+        end
+      end
+    end)
+
+    it("drops either inbox line the hook would refuse", function()
+      local real = decision.decide
+      local watch = inbox.watch_command(corpus.ROOT)
+      local function without(denies)
+        decision.decide = function(payload, s, c)
+          local command = payload.tool == "Bash" and (payload.tool_input or {}).command or nil
+          if command and denies(command) then
+            return { permission = "deny", reason = "stubbed" }
+          end
+          return real(payload, s, c)
+        end
+        local ok, text = pcall(prompt_context.build, linked(session, ctx))
+        decision.decide = real
+        assert.is_true(ok, tostring(text))
+        return table.concat(section(text, prompt_context.SHELL_HEADING), "\n")
+      end
+
+      local no_watch = without(function(command)
+        return command == watch
+      end)
+      assert.is_nil(no_watch:find(watch, 1, true))
+      assert.truthy(no_watch:find(prompt_context.INBOX_FILE, 1, true))
+
+      local no_rm = without(function(command)
+        return command:sub(1, 3) == "rm "
+      end)
+      assert.is_nil(no_rm:find(prompt_context.INBOX_FILE, 1, true))
+      assert.truthy(no_rm:find(watch, 1, true))
     end)
   end)
 end)
