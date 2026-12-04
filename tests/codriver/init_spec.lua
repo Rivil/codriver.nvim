@@ -321,7 +321,27 @@ describe("codriver", function()
         fs_rename = function()
           return true
         end,
+        -- message-inbox t-11's addition (user-approved): a started session now
+        -- runs codriver.replies' poller, and :CodriverStatus counts the inbox
+        -- fresh from disk. An inert timer and an absent inbox folder stand in —
+        -- these tests care about the session commands, not about polling.
+        new_timer = function()
+          return {
+            start = function()
+              return 0
+            end,
+            stop = function() end,
+            close = function() end,
+          }
+        end,
+        fs_scandir = function(path)
+          return nil, "ENOENT: no such file or directory: " .. tostring(path), "ENOENT"
+        end,
       }
+      -- Same addition: the poller wraps its tick for the main loop.
+      _G.vim.schedule_wrap = function(fn)
+        return fn
+      end
       _G.vim.json = {
         encode = function()
           return "{}"
@@ -353,6 +373,10 @@ describe("codriver", function()
       _G.vim.split = nil
       _G.vim.o = nil
       _G.vim.keymap = nil
+      _G.vim.schedule_wrap = nil
+      -- The poller is module state in codriver.replies: stopped here so no
+      -- spec inherits a running one, and its fake timer, from another.
+      require("codriver.replies").stop()
       os.getenv = real_getenv -- luacheck: ignore 122
       _G.reset_vim_stub()
     end)

@@ -42,6 +42,28 @@ local function stub_provider()
 end
 
 codriver.setup({ claudecode = { terminal = { provider = stub_provider() } } })
+
+-- ------------------------------------------------------ :CodriverReplies ---
+-- A pure codriver command, so the drift section below never sees it: checked
+-- here, before any session exists and with no reply taken in, which is when a
+-- half-wired buffer would raise.
+
+harness.expect(vim.api.nvim_get_commands({}).CodriverReplies ~= nil, ":CodriverReplies is not registered")
+local windows_before = #vim.api.nvim_list_wins()
+local replies_ok, replies_err = pcall(vim.cmd, "CodriverReplies")
+harness.expect(replies_ok, ":CodriverReplies raised with no session and no replies: %s", tostring(replies_err))
+local reply_bufnr = vim.api.nvim_get_current_buf()
+harness.expect_eq(#vim.api.nvim_list_wins(), windows_before + 1, ":CodriverReplies window count")
+harness.expect_eq(
+  table.concat(vim.api.nvim_buf_get_lines(reply_bufnr, 0, -1, false), "\n"),
+  "",
+  "the reply buffer with no replies"
+)
+harness.expect_eq(vim.bo[reply_bufnr].modifiable, false, "the reply buffer's 'modifiable'")
+harness.expect_eq(vim.bo[reply_bufnr].readonly, true, "the reply buffer's 'readonly'")
+harness.expect_eq(vim.bo[reply_bufnr].buftype, "nofile", "the reply buffer's 'buftype'")
+vim.cmd("close")
+
 vim.cmd("CodriverStart")
 
 harness.expect_eq(server.get_status().running, true, "CodriverStart did not bring the server up")
