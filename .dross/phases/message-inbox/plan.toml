@@ -11,7 +11,7 @@ task_seq = 13
   description = "New pure module (no vim.* at require time, fs injected), shared by Neovim and the hook scripts: DIR = \".codriver_messages\", REPLIES = \"replies\", dir(project_dir), name(now, seq, draft) -> `<UTC yyyymmddTHHMMSS>-<4-digit seq>.md` / `.draft.md`.\nwrite(dir, text, {draft}): mkdir -p, write a dot-prefixed temp, reserve the `<stamp>-<seq>` stem (shared by messages and drafts) by creating `.<stamp>-<seq>.lock` with O_EXCL, confirm neither `<stem>.md` nor `<stem>.draft.md` exists, rename the temp onto the final name, unlink the lock; a held lock or taken stem bumps seq. A lock older than 60 s is unlinked by the next write.\npending(dir) = sorted non-dot `*.md` regular files directly in dir; is_draft(name); reply_name(msg) = `<msg>.reply.md` with message_for_reply() its inverse; sent(name) -> the text this Neovim queued (in-memory, for reply headers)."
   covers = ["c-11", "c-12", "c-14", "c-15"]
   test_contract = ["a fake fs listing the folder between temp write and rename sees only dot-prefixed names (temp and lock), and pending() returns {} at that moment (c-11)", "rename fails -> write returns false + reason, no non-dot file left, temp and lock removed", "three writes in one fake second -> -0001, -0002, -0003 and pending() returns them in that order; a write in the next second sorts after all three (c-12)", "a message then a draft in the same fake second -> `<stamp>-0001.md` and `<stamp>-0002.draft.md`, and pending() returns the message first (c-12); a lock or free-check keyed on the full final name, which lets both take -0001, fails this", "names from strictly increasing (stamp, seq) pairs crossing seq 0009->0010, drafts mixed in, come back from pending() in generation order — a numeric/alpha sort mismatch fails", "two writers interleaved on the same fake second (A holds `.<stamp>-0001.lock`, B then tries) -> B lands on -0002 and both messages' bytes survive; a check-then-rename without the O_EXCL lock fails this", "a stale `.<stamp>-0001.lock` (mtime 61 s ago) -> the next write skips -0001 or reclaims it, never blocks, never overwrites, and the stale lock is gone afterwards; a lock 5 s old is left in place; no lock is ever counted by pending()", "folder already holds `<same second>-0001.md` (restarted Neovim) -> new message is -0002, existing file's bytes unchanged", "seq 9999 taken within one second -> write returns false, never wraps to 0000", "name({2026,12,4,10,10,10}, 7, false) == `20261204T101010-0007.md`; draft=true gives `20261204T101010-0007.draft.md`", "pending() excludes `.x.md`, `x.txt`, a directory named `y.md`, `replies/` and its contents; includes `x.draft.md`; is_draft tells the two apart by name (c-14, c-15)", "reply_name(`…-0002.md`) == `…-0002.md.reply.md`; message_for_reply inverts it; message_for_reply(`x.md`) is nil", "written bytes equal input for multi-line UTF-8 with and without a trailing newline", "name() is UTC: a fake clock at +05:00 still yields the UTC stamp"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-2"
@@ -21,7 +21,7 @@ task_seq = 13
   description = "Pure ensure(text|nil) -> new text, or nil when the folder is already ignored. ensure_file(project_dir) creates .gitignore when absent; otherwise it writes atomically (temp + rename) onto the resolved target of a symlinked .gitignore, keeping the link and the original file mode, and returns false + reason instead of raising."
   covers = ["c-9"]
   test_contract = ["nil -> exactly `.codriver_messages/\\n`", "`node_modules` with no trailing newline -> `node_modules\\n.codriver_messages/\\n`, never glued onto the last line", "already ignored as `.codriver_messages/`, `/.codriver_messages/`, `.codriver_messages`, `/.codriver_messages`, or any of these with surrounding whitespace -> nil", "`# .codriver_messages/`, `!.codriver_messages/` and `.codriver_messages/foo` do not count -> still appends", "CRLF file -> existing lines byte-identical, entry appended with CRLF", "ensure(ensure(x)) == nil for every fixture (no duplicate on later sends)", "ensure_file on an unwritable dir -> false + reason, no raise", "a .gitignore symlinked to dotfiles/gitignore stays a symlink after ensure_file and its target gains the entry; a 0600 .gitignore is still 0600 afterwards"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-3"
@@ -33,7 +33,7 @@ status.describe() appends `N unanswered message(s)` when snapshot.inbox_pending 
 """
   covers = ["c-8"]
   test_contract = ["inbox_pending nil or 0 -> describe() byte-identical to the pre-phase string for every existing fixture (no `inbox`/`unanswered`/`message` substring)", "inbox_pending 1 -> contains `1 unanswered message`; 3 -> `3 unanswered messages`", "listening=false with inbox_pending=2 still says `no session` and carries the count (no_claude_send)", "inbox_component(0) and inbox_component(nil) -> nil; inbox_component(2).text contains `2`", "statusline.component(role) is deep-equal to its pre-phase output for both roles", "listening=true, connected=false, inbox_pending=2 -> still says `waiting for Claude` and contains `2 unanswered messages` (no_claude_send: session up, no Claude yet)"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-4"
@@ -54,7 +54,7 @@ status.describe() appends `N unanswered message(s)` when snapshot.inbox_pending 
     "folder missing at start -> keeps polling with no non-zero exit, and exits once a message appears",
     "spec: watch_command for a plugin root holding a space and a `'` splits under sh to exactly [nvim, --clean, -l, <script>, <folder>]; the named script exists on disk",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-5"
@@ -79,7 +79,7 @@ writable_roots() gains an `inbox` root at inbox.dir(session.project_dir) — the
     "driver role: every case above behaves as before the phase",
     "hook_prompt_context_spec's corpus bijection stays green with the new corpus entries",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-6"
