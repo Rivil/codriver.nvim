@@ -224,6 +224,21 @@ describe("codriver.inbox", function()
       assert.are.same({ names[1], names[2], names[3], later }, pending(f))
     end)
 
+    it("a send after Claude answers -0001 in the same second never retakes it (c-12)", function()
+      local f = fake()
+      local _, first = write(f, "m1")
+      local _, second = write(f, "m2")
+      -- Claude answers the oldest message while -0002 is still pending: its
+      -- name is free again on disk, so only the per-process sequence keeps the
+      -- next send from retaking it and sorting ahead of the unanswered -0002.
+      assert.is_true(f.fs.unlink(DIR .. "/" .. first))
+      local ok, third = write(f, "m3")
+      assert.is_true(ok)
+      assert.are.equal("20261204T101010-0002.md", second)
+      assert.are.equal("20261204T101010-0003.md", third)
+      assert.are.same({ second, third }, pending(f))
+    end)
+
     it("a message then a draft in one second share the stem sequence (c-12)", function()
       local f = fake()
       local _, msg = write(f, "first")
