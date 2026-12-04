@@ -392,6 +392,57 @@ function M.write(dir, text, opts)
   return false, "no free message name left in " .. stamp
 end
 
+---The watch script, relative to the plugin root.
+M.WATCH_SCRIPT = "scripts/codriver-inbox-watch.lua"
+
+---The plugin root this module was loaded from, symlinks resolved when a
+---realpath is at hand. Neovim and the hook scripts must agree on it to the
+---byte: the hook allows the watch command by exact string (locked:
+---watch_command), and a plugin reached through a symlinked runtimepath entry
+---would otherwise name the script two ways.
+---@param realpath (fun(path: string): string|nil)|nil defaults to vim.uv.fs_realpath when there is one
+---@return string
+function M.plugin_root(realpath)
+  local source = debug.getinfo(1, "S").source:gsub("^@", "")
+  if source:sub(1, 1) ~= "/" then
+    source = (os.getenv("PWD") or ".") .. "/" .. source
+  end
+  -- <root>/lua/codriver/inbox.lua
+  local root = source:gsub("/[^/]+$", ""):gsub("/[^/]+$", ""):gsub("/[^/]+$", "")
+  if realpath == nil and type(vim) == "table" then
+    local uv = vim.uv or vim.loop
+    realpath = uv and uv.fs_realpath
+  end
+  local resolved = realpath and realpath(root)
+  return resolved or root
+end
+
+---Quote `s` for sh only when it needs it, so a plain path reads plainly.
+---@param s string
+---@return string
+local function shell_quote(s)
+  if s ~= "" and not s:find("[^%w%._/%-]") then
+    return s
+  end
+  return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+---The one command Claude is told to run to wait for a message, and the one
+---string the hook allows for it (c-5).
+---@param project_dir string
+---@param opts table|nil `{ root = string }` the plugin root; defaults to M.plugin_root()
+---@return string
+function M.watch_command(project_dir, opts)
+  local root = (opts and opts.root) or M.plugin_root()
+  return table.concat({
+    "nvim",
+    "--clean",
+    "-l",
+    shell_quote(root .. "/" .. M.WATCH_SCRIPT),
+    shell_quote(M.dir(project_dir)),
+  }, " ")
+end
+
 ---Forget the in-process state (sent texts, the last reserved stem). For tests.
 function M._reset()
   sent_text = {}

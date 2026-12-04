@@ -398,6 +398,52 @@ describe("codriver.inbox", function()
     end)
   end)
 
+  describe("watch_command (c-5)", function()
+    ---Split `cmd` exactly as sh would, returning its argv.
+    local function sh_split(cmd)
+      local script = os.tmpname()
+      local fh = assert(io.open(script, "w"))
+      fh:write("set -- " .. cmd .. "\n", 'for a in "$@"; do printf \'%s\\n\' "$a"; done\n')
+      fh:close()
+      local out = assert(io.popen("sh " .. script)):read("*a")
+      os.remove(script)
+      local argv = {}
+      for line in out:gmatch("([^\n]*)\n") do
+        argv[#argv + 1] = line
+      end
+      return argv
+    end
+
+    it("splits under sh to exactly nvim --clean -l <script> <folder>, whatever the root holds", function()
+      local root = "/opt/my plugins/it's codriver"
+      local project = "/home/me/my 'app'"
+      local cmd = inbox.watch_command(project, { root = root })
+      assert.are.same({
+        "nvim",
+        "--clean",
+        "-l",
+        root .. "/scripts/codriver-inbox-watch.lua",
+        project .. "/.codriver_messages",
+      }, sh_split(cmd))
+    end)
+
+    it("reads plainly for a plain path", function()
+      assert.are.equal(
+        "nvim --clean -l /r/scripts/codriver-inbox-watch.lua /p/.codriver_messages",
+        inbox.watch_command("/p", { root = "/r" })
+      )
+    end)
+
+    it("names a script that exists on disk, under the module's own plugin root", function()
+      local cmd = inbox.watch_command("/p")
+      local argv = sh_split(cmd)
+      local fh = io.open(argv[4], "r")
+      assert.is_truthy(fh, argv[4] .. " does not exist")
+      fh:close()
+      assert.are.equal(inbox.plugin_root() .. "/" .. inbox.WATCH_SCRIPT, argv[4])
+    end)
+  end)
+
   describe("replies", function()
     it("reply_name and message_for_reply invert each other", function()
       local msg = "20261204T101010-0002.md"
