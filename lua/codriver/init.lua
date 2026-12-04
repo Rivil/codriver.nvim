@@ -447,6 +447,8 @@ function M.setup(opts)
       test_command = resolved.codriver.test_command,
       bash_allow = resolved.codriver.bash_allow,
       write_allow = resolved.codriver.write_allow,
+      -- The Stop hook renders a review only when the live record says so.
+      review_on_save = resolved.codriver.review_on_save,
       address = address,
     })
   end
