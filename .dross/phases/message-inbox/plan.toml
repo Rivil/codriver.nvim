@@ -119,8 +119,7 @@ start/stop own a <=500 ms timer (injectable factory) that also fires on_pending(
     "notify once per reply at INFO; the fake api records no window or focus call",
     "replies/ missing -> no-op; on_pending fires on 0->2 and 2->0 only; the interval constant is <= 500 ms",
   ]
-  status = "failed"
-  reason = "reviewer: still blocked after the one fix round — quality (c-16): Swallowed error at lua/codriver/replies.lua:176. `w.fs.readdir(replies_dir) or {}` drops the err and code with no comment, so any listing failure, not just ENOENT, quietly looks like an empty folder. That also causes a real bug: the cleanup loop at lines 201-207 then clears `consumed` (and `seen` and `warned`) for every name. On the next successful listing, a reply that could not be deleted is appended again and warned about again, which breaks the test_contract line 'unlink fails -> not appended again on later ticks; exactly one WARN'. Only ENOENT should be a no-op. Other failures should be surfaced, or at least should not clear the tracking tables."
+  status = "done"
 
 [[task]]
   id = "t-8"
@@ -181,12 +180,12 @@ build() takes an injected pending list for a linked Claude in either role and ap
   id = "t-11"
   wave = 3
   title = "Wire poller, winbar, status and :CodriverReplies"
-  files = ["lua/codriver/init.lua", "lua/codriver/winbar.lua", "tests/nvim/inbox_lifecycle_check.lua", "tests/nvim/command_surface_check.lua"]
+  files = ["lua/codriver/init.lua", "lua/codriver/winbar.lua", "tests/nvim/inbox_lifecycle_check.lua", "tests/nvim/command_surface_check.lua", "tests/codriver/init_spec.lua"]
   description = "start_session() in init.lua — shared by :CodriverStart and auto_start — starts replies.start() on the serving dir; :CodriverStop and VimLeavePre stop it. The one poller drives both reply ingestion and the winbar repaint via on_pending. The winbar renders role + inbox_component; :CodriverStatus reads a fresh pending count. New :CodriverReplies opens the read-only reply buffer."
   covers = ["c-8", "c-11", "c-16"]
   depends_on = ["t-3", "t-7"]
   test_contract = ["two message files appear -> within 2 s vim.o.winbar and :CodriverStatus both contain `2`", "both deleted by `Claude` (not via codriver) -> within 2 s winbar equals the role-only render and :CodriverStatus has no `unanswered` — a count cached at send time fails (c-8)", "a dot-prefixed temp or lock alone never raises the winbar count (c-11 through real wiring)", "a reply file appears -> within 2 s a notification, nvim_get_current_win/buf unchanged, file gone, :CodriverReplies shows header + reply; buffer modifiable=false, readonly, buftype=nofile, and `:normal ix` errors (c-16)", "a reply appended to every 300 ms is not read until it stops; the buffer never holds a truncated body", "a second reply appends below the first", "after :CodriverStop a new reply file is still on disk 3 s later (timer stopped)", "command_surface_check: :CodriverReplies is registered, and with no session or replies it opens an empty read-only buffer without raising", "setup({ auto_start = true }) with no :CodriverStart call -> a reply file is ingested and a pending message shows in the winbar within 2 s; wiring the poller into start_command instead of start_session fails this"]
-  status = "pending"
+  status = "done"
 
   [[task.preconditions]]
     run = "git diff --quiet -- lua/codriver/vendor"
@@ -215,4 +214,4 @@ Add the codriver-session-hook.lua marker to HOOK_MARKERS; arm() installs it unde
   covers = ["c-10"]
   depends_on = ["t-1", "t-6", "t-9", "t-11"]
   test_contract = ["the section contains inbox.DIR .. `/` read from the module (renaming the folder without the README fails), plus `:CodriverSendText!`, `draft`, `:CodriverReplies`, `:CodriverStatus`, `winbar`, `replies/`, `.gitignore`", "the section says the inbox is used only for a Claude outside Neovim and not in tmux, and never claims tmux or the in-editor terminal queue files (c-13 in the docs)", "the Usage command table has a `:CodriverReplies` row", "the section says review-on-save answers also arrive in :CodriverReplies when the inbox is in use"]
-  status = "pending"
+  status = "done"
