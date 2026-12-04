@@ -1,5 +1,6 @@
 local bash = require("codriver.hook.bash")
 local inbox = require("codriver.inbox")
+local inbox_bash = require("codriver.hook.inbox_bash")
 
 local M = {}
 
@@ -402,8 +403,9 @@ local function test_commands_file_rule(target, session, realpath)
   if type(file) ~= "string" or file == "" then
     return nil
   end
-  local rule = ("%s is the test-commands file, which allowlists test commands, "
-    .. "and is never navigator-writable"):format(file)
+  local rule = ("%s is the test-commands file, which allowlists test commands, " .. "and is never navigator-writable"):format(
+    file
+  )
   local resolved = M.resolve_path(file, "/", realpath)
   if not resolved then
     return rule .. "; it could not be resolved, so no write can be shown not to reach it"
@@ -475,6 +477,53 @@ local function navigator_write(path, session, ctx)
   return false, excluded_rule or OUTSIDE_RULE
 end
 
+---Whether a navigator Bash command is one of the inbox's own: the exact watch
+---command for the folder the session serves, or an rm of paths the inbox root
+---covers (codriver.hook.inbox_bash). An rm argument is resolved exactly as a
+---Write target is — from the payload's cwd, through realpath — and one that
+---reaches the test-commands file or a protected .dross/ path is refused here
+---too, whatever covers it.
+---@param command any
+---@param session table
+---@param ctx table?
+---@return boolean
+local function inbox_bash_allows(command, session, ctx)
+  local project_dir = session.project_dir
+  if type(project_dir) ~= "string" or project_dir:sub(1, 1) ~= "/" then
+    return false
+  end
+
+  local root = nil
+  local resolve = function()
+    return nil
+  end
+  if type(ctx) == "table" then
+    for _, candidate in ipairs(M.writable_roots(session, ctx)) do
+      if candidate.kind == "inbox" then
+        root = candidate
+      end
+    end
+    local base = type(ctx.cwd) == "string" and ctx.cwd ~= "" and ctx.cwd or ctx.project_root
+    resolve = function(path)
+      if path:sub(1, 1) ~= "/" and type(base) ~= "string" then
+        return nil
+      end
+      local target = M.resolve_path(path, base or "/", ctx.realpath)
+      if not target or test_commands_file_rule(target, session, ctx.realpath) or dross_protected_rule(target, ctx) then
+        return nil
+      end
+      return target
+    end
+  end
+
+  return inbox_bash.allows(command, {
+    watch = inbox.watch_command(project_dir),
+    root = root,
+    resolve = resolve,
+    covers = M.covers,
+  })
+end
+
 ---Pure decision core for the PreToolUse hook: no vim.* here, this is
 ---busted-testable and must stay that way.
 ---
@@ -511,6 +560,9 @@ function M.decide(payload, session, ctx)
 
   if tool == "Bash" then
     local tool_input = payload.tool_input or {}
+    if inbox_bash_allows(tool_input.command, session, ctx) then
+      return { permission = "allow" }
+    end
     local verdict = bash.evaluate(tool_input.command, session.test_command, session.bash_allow, session.test_commands)
     if verdict.allow then
       return { permission = "allow" }
