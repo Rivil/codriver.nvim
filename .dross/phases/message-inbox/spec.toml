@@ -1,0 +1,139 @@
+[phase]
+  id = "message-inbox"
+  title = "message-inbox"
+  milestone = "v0.4"
+
+[[criteria]]
+  id = "c-1"
+  text = "With Claude attached from outside Neovim (no in-editor terminal, no tmux), :CodriverSendText <text> writes one message file under <project>/.codriver_messages/ holding exactly that text, and notifies that it was queued — no 'cannot type into its prompt' warning."
+
+[[criteria]]
+  id = "c-2"
+  text = "In the same setup, review-on-save queues its review prompt as a message file; the buffer's review snapshot advances only once the file is written, so a failed write leaves the change in the next review."
+
+[[criteria]]
+  id = "c-3"
+  text = "While navigator, Claude may create, edit and delete files directly under <project>/.codriver_messages/ — a Write/Edit there and an `rm` of a file there are allowed by the hook, and the navigator prompt context lists the folder among what it may write."
+
+[[criteria]]
+  id = "c-4"
+  text = "The carve-out opens nothing else to a navigator: a write or `rm` that resolves outside .codriver_messages/ — through `..`, a symlink inside the folder, `rm -r` of the folder itself, or an `rm` that also names another path — is still refused."
+
+[[criteria]]
+  id = "c-5"
+  text = "The watch command codriver hands Claude exits within 2 seconds of a message file appearing in .codriver_messages/, exits immediately when one is already pending, and does not exit while the folder holds no message."
+
+[[criteria]]
+  id = "c-6"
+  text = "A Claude that starts (or resumes / clears) linked to a live codriver session is told, as session context, to keep the watch command running in the background and what to do with each message: read it, answer it in its session, delete the file, re-arm the watch."
+
+[[criteria]]
+  id = "c-7"
+  text = "While .codriver_messages/ holds unanswered messages, every prompt submitted to a linked Claude carries codriver context naming them (count and file names, oldest first); with none pending, no inbox line is added."
+
+[[criteria]]
+  id = "c-8"
+  text = "While messages are pending, :CodriverStatus reports how many are unanswered and the winbar shows the count; with none pending, neither mentions the inbox."
+
+[[criteria]]
+  id = "c-9"
+  text = "When codriver queues a message and the project's .gitignore does not already ignore .codriver_messages/, it appends that entry (creating .gitignore if there is none), leaving existing lines intact; it never adds a duplicate on later sends, and message files never show up in `git status`."
+
+[[criteria]]
+  id = "c-10"
+  text = "README documents the message inbox: when :CodriverSendText queues instead of typing, the folder, what Claude is told to do, and how pending messages show in :CodriverStatus/winbar."
+
+[[criteria]]
+  id = "c-11"
+  text = "Claude never sees a partial message: a message file appears in .codriver_messages/ only once its full text is written, and an in-progress write is never counted as pending by the watch command, the prompt context or :CodriverStatus."
+
+[[criteria]]
+  id = "c-12"
+  text = "Messages queued in quick succession never overwrite each other, and their file names sort in the order they were sent, so Claude answers them oldest first."
+
+[[criteria]]
+  id = "c-13"
+  text = "An in-editor Claude terminal and a tmux-configured Claude keep their current send behaviour — :CodriverSendText types into them and queues no message file."
+
+[[criteria]]
+  id = "c-14"
+  text = "When the inbox is used, `:CodriverSendText!` queues the text as a draft, distinguishable from a normal message by its file name; the c-6 instructions tell Claude to show a draft to the user, delete it and wait, never acting on it."
+
+[[criteria]]
+  id = "c-15"
+  text = "The c-6 instructions tell Claude to also write its answer to each (non-draft) message as `.codriver_messages/replies/<message name>.reply.md` before deleting the message; the navigator carve-out (c-3/c-4) covers that subfolder, and reply files are never counted as pending messages."
+
+[[criteria]]
+  id = "c-16"
+  text = "Within 2 seconds of a reply file appearing in .codriver_messages/replies/, Neovim notifies that Claude replied (without moving focus) and appends the reply — headed by the message it answers — to a read-only reply buffer that :CodriverReplies opens; the reply file is then deleted. A partially written reply is never read."
+
+[[decisions]]
+  key = "no_claude_send"
+  choice = "With a session up but no Claude connected, :CodriverSendText still queues the message and says it is queued with no Claude connected yet."
+  why = "Send now, answer later: the next linked Claude is told at startup to drain the inbox."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "tmux_route"
+  choice = "tmux mode keeps the direct paste from quick 0.4.4.1; the inbox is used only for a Claude outside Neovim that codriver cannot type into."
+  why = "Paste is instant and needs no watcher; the inbox exists for the case paste cannot reach."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "bang_semantics"
+  choice = "In inbox mode `:CodriverSendText!` queues a draft: Claude shows it to the user and waits, never acting on it."
+  why = "Keeps the meaning of `!` (don't submit yet) without silently turning it into an instruction."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "gitignore_mechanism"
+  choice = "codriver appends `.codriver_messages/` to the project's own root .gitignore (creating it if absent) when it first queues a message there and the entry is missing."
+  why = "User asked for the folder to be added to .gitignore automatically; visible in the repo rather than hidden in .git/info/exclude."
+  locked = true
+  reversibility = "reversible"
+
+[[decisions]]
+  key = "message_file_format"
+  choice = "Messages are plain-text UTF-8 files in .codriver_messages/ named `<UTC yyyymmddTHHMMSS>-<4-digit seq>.md`, drafts `<same>.draft.md`; each is written to a dot-prefixed temp name and renamed into place, so only non-dot `*.md` names directly in the folder count as pending."
+  why = "Claude, the watch script, the prompt context and :CodriverStatus all read this shape; sortable names give send order and the rename gives atomic appearance."
+  locked = true
+  reversibility = "one-way"
+  confirmed = "sha256:b5a035c484b18a8224740dc9e62e4f8d5c080074eafa7b6469f52ea19fc00823"
+
+[[decisions]]
+  key = "reply_display"
+  choice = "A reply shows as a focus-neutral notification plus one read-only reply buffer, newest at the bottom and each reply headed by the message it answers, opened by a new public command :CodriverReplies."
+  why = "Long replies need a buffer, not a notification; never stealing focus keeps the user typing."
+  locked = true
+  reversibility = "one-way"
+  confirmed = "sha256:aa9363557bfcad10b7ccdc015456d38546f900fd7429601177ad39fe04fb4de9"
+
+[[decisions]]
+  key = "watch_command"
+  choice = "The watch command is a script shipped with codriver that polls the folder about once a second; no new external dependency (no fswatch), and the hook allows it by exact path."
+  why = "Meets the 2-second bound on any host without installing anything, and an exact-path allow keeps the navigator Bash allowlist narrow."
+  locked = true
+  reversibility = "reversible"
+
+[[edges]]
+  class = "concurrency"
+  outcome = "covered"
+  criteria = ["c-11"]
+
+[[edges]]
+  class = "ordering"
+  outcome = "covered"
+  criteria = ["c-12"]
+
+[[edges]]
+  class = "adjacency"
+  outcome = "covered"
+  criteria = ["c-13"]
+
+[[edges]]
+  class = "idempotency"
+  outcome = "covered"
+  criteria = ["c-9"]
