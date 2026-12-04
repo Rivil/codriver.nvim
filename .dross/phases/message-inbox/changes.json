@@ -20,6 +20,44 @@
         }
       ]
     },
+    "t-10": {
+      "files": [
+        "lua/codriver/hook/prompt_context.lua",
+        "scripts/codriver-prompt-hook.lua",
+        "tests/codriver/hook_prompt_context_spec.lua",
+        "tests/nvim/prompt_hook_check.lua"
+      ],
+      "commit": "d0525cf",
+      "completed_at": "2026-12-04T13:49:21.85712Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "prompt_context.build",
+          "loc": "lua/codriver/hook/prompt_context.lua:373",
+          "what": "prompt context names a linked Claude's pending inbox messages oldest first, labels the inbox root, and lists the decide-gated inbox rm form and watch command"
+        }
+      ]
+    },
+    "t-12": {
+      "files": [
+        "lua/codriver/hook/claude_settings.lua",
+        "lua/codriver/session.lua",
+        "tests/codriver/hook_claude_settings_spec.lua",
+        "tests/nvim/hook_settings_check.lua",
+        "tests/codriver/session_spec.lua",
+        "tests/nvim/hook_install_check.lua"
+      ],
+      "commit": "b229425",
+      "completed_at": "2026-12-04T14:25:20.880916Z",
+      "landmarks": [
+        {
+          "feature": "hook registration",
+          "symbol": "claude_settings.SESSION_START_MATCHER",
+          "loc": "lua/codriver/hook/claude_settings.lua:25",
+          "what": "arm() registers codriver-session-hook.lua under hooks.SessionStart matched on startup|resume|clear|compact, one entry, other events untouched"
+        }
+      ]
+    },
     "t-2": {
       "files": [
         "lua/codriver/gitignore.lua",
@@ -86,6 +124,60 @@
           "symbol": "inbox_root",
           "loc": "lua/codriver/hook/decision.lua:256",
           "what": "adds the session project's .codriver_messages/ as a descendants-only writable root, dropped unless its realpath is exactly \u003cresolved project\u003e/.codriver_messages"
+        }
+      ]
+    },
+    "t-6": {
+      "files": [
+        "lua/codriver/send.lua",
+        "tests/codriver/send_spec.lua",
+        "tests/nvim/inbox_send_check.lua",
+        "lua/codriver/init.lua"
+      ],
+      "commit": "7f68ce2",
+      "completed_at": "2026-12-04T13:31:02.606428Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "send.send",
+          "loc": "lua/codriver/send.lua:119",
+          "what": "a serving session with no typable Claude terminal queues the send as an inbox message (draft on !) after ensuring the .gitignore entry"
+        }
+      ]
+    },
+    "t-8": {
+      "files": [
+        "lua/codriver/hook/inbox_bash.lua",
+        "lua/codriver/hook/decision.lua",
+        "tests/codriver/hook_inbox_bash_spec.lua",
+        "tests/nvim/enforcement_inbox_check.lua"
+      ],
+      "commit": "35464df",
+      "completed_at": "2026-12-04T13:42:04.990607Z",
+      "landmarks": [
+        {
+          "feature": "navigator enforcement",
+          "symbol": "inbox_bash.allows",
+          "loc": "lua/codriver/hook/inbox_bash.lua:69",
+          "what": "navigator Bash may run the exact inbox watch command and rm plain paths the inbox root covers; everything else falls through to the read-only allowlist"
+        }
+      ]
+    },
+    "t-9": {
+      "files": [
+        "lua/codriver/hook/session_context.lua",
+        "scripts/codriver-session-hook.lua",
+        "tests/codriver/hook_session_context_spec.lua",
+        "tests/nvim/session_hook_check.lua"
+      ],
+      "commit": "744675a",
+      "completed_at": "2026-12-04T13:45:44.030342Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "session_context.build",
+          "loc": "lua/codriver/hook/session_context.lua:75",
+          "what": "SessionStart context telling a linked Claude to run the exact inbox watch in the background and answer each message (reply file, rm, re-arm, final-text answer) or show-and-wait on each draft"
         }
       ]
     }
@@ -180,6 +272,63 @@
           "kind": "quality",
           "severity": "NOTE",
           "text": "last_stamp/last_seq are module-global, so they are shared across inbox folders for different projects; at worst a write skips some sequence numbers, and it never collides with an existing name",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-10": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-7",
+          "text": "scripts/codriver-prompt-hook.lua pending(): `return (inbox.pending(inbox.dir(project_dir)))` drops pending()'s second return (the unreadable-folder error); Claude gets no inbox line and no sign the inbox could not be read. The comment beside it gives a reason, so this is not counted as a swallowed error, but the context could say the inbox is unreadable.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-11",
+          "text": "tests/nvim/prompt_hook_check.lua c-11 check: the temp (`.…-0002.md-1-1.tmp`) and the lock (`.…-0002.lock`) both end in something other than .md, so the .md suffix filter alone keeps them out; a dot-prefixed `.md` name would test the dot rule itself.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "inbox_line() sorts names again even though inbox.pending already sorts them; harmless and it keeps the injected-list path correct.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-12": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-6",
+          "text": "SESSION_START_MATCHER (lua/codriver/hook/claude_settings.lua) also admits `compact`, beyond the description's startup/resume/clear; the reason is given in a comment, and the tests only check that the three required sources are present",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/hook_settings_check.lua header still says the check is 'only about install()'s I/O contract', but section 6 now runs a full arm() plus a hook/decision cross-check",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Unrelated tidy in tests/nvim/hook_settings_check.lua: the fs_rename stub changed from function(...) to function(); harmless",
           "resolution": "non-blocking, left"
         }
       ]
@@ -323,6 +472,167 @@
           "kind": "quality",
           "severity": "NOTE",
           "text": "inbox_root requires the folder's own realpath to equal \u003cresolved project\u003e/.codriver_messages, so symlinked-out, symlinked-within and dangling folders all drop the root; tests cover each case plus the /tmp -\u003e /private/tmp parent case.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-6": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "default_deps.inbox_write (inbox.dir + inbox.write wiring) and ensure_gitignore are exercised only by tests/nvim/inbox_send_check.lua, not the unit spec; adequate given the real-git check",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "c-14 unit test checks draft flags and the notification wording, but not file names; the real check confirms exactly one *.draft.md with matching bytes",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-7": {
+      "outcome": "exhausted",
+      "rounds": 2,
+      "cause": "still blocked after the one fix round",
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-16",
+          "text": "Swallowed error at lua/codriver/replies.lua:176. `w.fs.readdir(replies_dir) or {}` drops the err and code with no comment, so any listing failure, not just ENOENT, quietly looks like an empty folder. That also causes a real bug: the cleanup loop at lines 201-207 then clears `consumed` (and `seen` and `warned`) for every name. On the next successful listing, a reply that could not be deleted is appended again and warned about again, which breaks the test_contract line 'unlink fails -\u003e not appended again on later ticks; exactly one WARN'. Only ENOENT should be a no-op. Other failures should be surfaced, or at least should not clear the tracking tables.",
+          "resolution": "unresolved — task failed"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "text": "Swallowed error at lua/codriver/replies.lua:209. `#inbox.pending(w.dir, { fs = w.fs })` throws away pending()'s second return, which reports a folder or entry that exists but could not be read. When that happens the count quietly falls to what could be read, often 0, and on_pending fires with a wrong count while nothing is logged.",
+          "resolution": "unresolved — task failed"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "text": "Swallowed error at lua/codriver/replies.lua:185. `local st = w.fs.lstat(path)` drops err and code with no comment, so a non-ENOENT stat failure just resets `seen` with nothing logged. The ENOENT race (file deleted between listing and stat) is benign, but the code should say so, the way inbox.pending does.",
+          "resolution": "unresolved — task failed"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "text": "Uncommented discarded errors at lua/codriver/replies.lua:74 and :78: the return values of `uv.fs_close(fd)` in the default fs.read are ignored. inbox.lua:92 shows the house style, which is to say why a best-effort cleanup can be ignored.",
+          "resolution": "unresolved — task failed"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-16",
+          "text": "Weak test for the growing-reply case. The fake's put() bumps mtime on every write, so 'never reads a reply that is still growing' would still pass if tick compared mtime only and ignored size. Add a case where the size grows but mtime stays the same.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "The default fs.read opens the path with a plain fs_open, which follows symlinks. If a symlink replaces the file between the lstat type check and the read, its target gets read. Consider opening with O_NOFOLLOW, or fstat after open and checking it is a regular file, given the task is titled 'safely'.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "The name-order test relies on table.sort, but the fake readdir returns names in pairs() order. If the sort were removed, the test might still pass by hash order, so it does not reliably pin the ordering.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The default fs overrides lstat with sub-second mtime, so two writes within the same second do not look stable. That is a good detail.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-16",
+          "text": "lua/codriver/replies.lua M.start: return of timer:start(0, M.INTERVAL_MS, ...) is discarded with no comment; luv returns nil, err on failure, leaving running() true while the poller never ticks and nothing is surfaced. Same uncommented discard for active.timer:stop() in M.stop. Check the result (and surface/raise) or comment why it is ignored.",
+          "resolution": "unresolved — task failed"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "the 'never touches a window or focus' test is close to vacuous: replies.lua never references vim.api or vim.cmd, so the spy can only catch a future regression",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "default_fs read() checks the opened file's ino/dev against its lstat before reading, which guards against a symlink swapped in after tick()'s type check; it reads with a single fs_read of st.size bytes",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-8": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/enforcement_inbox_check.lua:503 discards the harness.run result of an allowed command without a comment; harmless because the only allowed rm is checked afterwards through message_gone, but a one-line comment would make that explicit",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "lua/codriver/hook/decision.lua:406-408 reflows the test-commands rule string (formatter churn, no behaviour change) — unrelated to this task",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "inbox_bash_allows builds every writable root, including the memory-dir resolution and its realpath calls, on each navigator Bash call just to find the inbox root; it is correct, only wasteful",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "rm of a symlink inside the inbox is refused even though rm would only remove the link; this is conservative and matches the test_contract",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-9": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "scripts/codriver-session-hook.lua header says it is registered by codriver.hook.claude_settings.install(), but nothing under lua/ registers a SessionStart hook yet; this task's record does not claim registration, so presumably a sibling task owns it. Until then the comment describes something that does not exist yet.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "When state.probe finds a live pid but an unreadable record, it returns {live = true} with no project_dir. build() then returns nil and the hook prints nothing, which is a reasonable fail-open, but no test exercises it.",
           "resolution": "non-blocking, left"
         }
       ]

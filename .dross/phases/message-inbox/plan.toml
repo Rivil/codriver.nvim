@@ -85,15 +85,12 @@ writable_roots() gains an `inbox` root at inbox.dir(session.project_dir) — the
   id = "t-6"
   wave = 2
   title = "Route outside-Neovim sends into the inbox"
-  files = ["lua/codriver/send.lua", "tests/codriver/send_spec.lua", "tests/nvim/inbox_send_check.lua"]
-  description = """
-Routing: tmux -> paste; valid terminal buffer -> vendored send; a session serving a project -> gitignore.ensure_file, then inbox.write into session.project_dir (draft when submit=false), then notify `queued` (`… no Claude connected yet` when unconnected); otherwise the vendored send.
-Returns true only after the rename; a gitignore or write failure returns false with no message written. OUTSIDE_WARNING is retired. init.lua is untouched (it already maps `!` to submit=false).
-"""
+  files = ["lua/codriver/send.lua", "tests/codriver/send_spec.lua", "tests/nvim/inbox_send_check.lua", "lua/codriver/init.lua"]
+  description = "Routing: tmux -> paste; valid terminal buffer -> vendored send; a session serving a project -> gitignore.ensure_file, then inbox.write into session.project_dir (draft when submit=false), then notify `queued` (`… no Claude connected yet` when unconnected); otherwise the vendored send.\nReturns true only after the rename; a gitignore or write failure returns false with no message written. OUTSIDE_WARNING is retired. init.lua already maps `!` to submit=false; its publish_role gains the missing review_on_save field (user-approved deviation: without it the Stop hook never renders a real review)."
   covers = ["c-1", "c-2", "c-9", "c-13", "c-14"]
   depends_on = ["t-1", "t-2"]
-  test_contract = ["spec: tmux configured, serving and connected -> tmux_send called, inbox and gitignore never touched (c-13)", "spec: valid terminal bufnr -> vendored send, no inbox write (c-13)", "spec: no terminal, serving, connected -> one write with the exact text, INFO `queued`, no notify containing `cannot type into its prompt`, returns true (c-1)", "spec: serving, not connected -> queued; notify says no Claude is connected yet (no_claude_send)", "spec: no session serving -> vendored send, nothing written", "spec: submit=false -> draft=true; submit=true -> draft=false (c-14)", "spec: inbox write fails -> returns false, notify names the error, no `queued` (c-2)", "spec: gitignore ensure fails -> no message written, returns false", "check, real git sandbox: :CodriverSendText with multi-line UTF-8 -> one file, bytes equal; `git status --porcelain --untracked-files=all` lists `.gitignore` and nothing under `.codriver_messages/`; a second send leaves exactly one entry line (c-9)", "check: :CodriverSendText! -> exactly one `*.draft.md`", "check (c-2): review-on-save while the folder is unwritable (a regular file squatting the name, or chmod 500) -> snapshot.get unchanged; once fixed, the next save's queued prompt still contains the first change", "check: a review-on-save prompt queued via the inbox, answered by a fake transcript whose reply-file Write, message rm and watch re-arm come before a final REVIEW-block text, renders its annotations through scripts/codriver-review-hook.lua (c-2 end to end)"]
-  status = "pending"
+  test_contract = ["spec: tmux configured, serving and connected -> tmux_send called, inbox and gitignore never touched (c-13)", "spec: valid terminal bufnr -> vendored send, no inbox write (c-13)", "spec: no terminal, serving, connected -> one write with the exact text, INFO `queued`, no notify containing `cannot type into its prompt`, returns true (c-1)", "spec: serving, not connected -> queued; notify says no Claude is connected yet (no_claude_send)", "spec: no session serving -> vendored send, nothing written", "spec: submit=false -> draft=true; submit=true -> draft=false (c-14)", "spec: inbox write fails -> returns false, notify names the error, no `queued` (c-2)", "spec: gitignore ensure fails -> no message written, returns false", "check, real git sandbox: :CodriverSendText with multi-line UTF-8 -> one file, bytes equal; `git status --porcelain --untracked-files=all` lists `.gitignore` and nothing under `.codriver_messages/`; a second send leaves exactly one entry line (c-9)", "check: :CodriverSendText! -> exactly one `*.draft.md`", "check (c-2): review-on-save while the folder is unwritable (a regular file squatting the name, or chmod 500) -> snapshot.get unchanged; once fixed, the next save's queued prompt still contains the first change", "check: a review-on-save prompt queued via the inbox, answered by a fake transcript whose reply-file Write, message rm and watch re-arm come before a final REVIEW-block text, renders its annotations through scripts/codriver-review-hook.lua (c-2 end to end)", "check: after setup({ review_on_save = true }) + :CodriverStart, the live state record carries review_on_save = true, and the e2e render runs off that real record rather than a hand-published one"]
+  status = "done"
 
   [[task.preconditions]]
     run = "git diff --quiet -- lua/codriver/vendor"
@@ -122,7 +119,8 @@ start/stop own a <=500 ms timer (injectable factory) that also fires on_pending(
     "notify once per reply at INFO; the fake api records no window or focus call",
     "replies/ missing -> no-op; on_pending fires on 0->2 and 2->0 only; the interval constant is <= 500 ms",
   ]
-  status = "pending"
+  status = "failed"
+  reason = "reviewer: still blocked after the one fix round — quality (c-16): Swallowed error at lua/codriver/replies.lua:176. `w.fs.readdir(replies_dir) or {}` drops the err and code with no comment, so any listing failure, not just ENOENT, quietly looks like an empty folder. That also causes a real bug: the cleanup loop at lines 201-207 then clears `consumed` (and `seen` and `warned`) for every name. On the next successful listing, a reply that could not be deleted is appended again and warned about again, which breaks the test_contract line 'unlink fails -> not appended again on later ticks; exactly one WARN'. Only ENOENT should be a no-op. Other failures should be surfaced, or at least should not clear the tracking tables."
 
 [[task]]
   id = "t-8"
@@ -143,7 +141,7 @@ A navigator Bash branch ahead of bash.evaluate: allows exactly inbox.watch_comma
     "driver role unaffected; an unlinked Claude gets the carve-out only when every matched session's root agrees",
     "check through the real scripts/codriver-hook.lua with real on-disk symlinks: Write and rm into a symlink inside the folder are denied and the outside target is byte-identical afterwards; a plain message rm is allowed",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-9"
@@ -157,7 +155,7 @@ The script mirrors the prompt hook: always exit 0, one JSON document or nothing.
   covers = ["c-6", "c-14", "c-15"]
   depends_on = ["t-4"]
   test_contract = ["linked -> text contains inbox.watch_command(project_dir) verbatim and the word `background`", "the text is built from exported fragments (BACKGROUND, READ, ANSWER, REPLY_PATH, DELETE, REARM, DRAFT_SHOW, DRAFT_NEVER_ACT), one it() each, so deleting any instruction fails", "order: the reply is written before the message is deleted, then the watch is re-armed", "drafts (`.draft.md`) get no reply, are shown, deleted, never acted on (c-14)", "same text for driver and navigator; unlinked and no session -> nil", "check: payload sources `startup`, `resume` and `clear` each print exactly one JSON document with hookEventName `SessionStart`; garbage stdin -> empty stdout, exit 0; no live session -> empty stdout, exit 0", "the BACKGROUND fragment tells Claude to start the watch command with the Bash tool's run_in_background option, passing the command string unchanged, and says never to append `&`; a fragment that says only \"background\" fails, and the text never contains the watch command followed by `&`", "the draft path ends with re-arming the watch (DRAFT_SHOW, delete, REARM, then wait); removing REARM from the draft path fails", "ANSWER tells Claude to make its in-session answer the final text of the turn, after writing the reply, deleting the message and re-arming; an instruction order with any tool step after ANSWER fails (the review Stop hook reads the last assistant text)"]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-10"
@@ -177,7 +175,7 @@ build() takes an injected pending list for a linked Claude in either role and ap
     "the shell section contains the exact watch command and the rm form; with decide stubbed to deny either, that line disappears (the context never promises what the hook refuses)",
     "check: real folder holding a message, a dot-temp and a reply -> context names only the message, count 1 (c-11); empty folder -> no inbox line; no live session -> empty stdout, exit 0",
   ]
-  status = "pending"
+  status = "done"
 
 [[task]]
   id = "t-11"
@@ -197,14 +195,14 @@ build() takes an injected pending list for a linked Claude in either role and ap
   id = "t-12"
   wave = 4
   title = "Register the SessionStart hook on arm"
-  files = ["lua/codriver/hook/claude_settings.lua", "lua/codriver/session.lua", "tests/codriver/hook_claude_settings_spec.lua", "tests/nvim/hook_settings_check.lua"]
+  files = ["lua/codriver/hook/claude_settings.lua", "lua/codriver/session.lua", "tests/codriver/hook_claude_settings_spec.lua", "tests/nvim/hook_settings_check.lua", "tests/codriver/session_spec.lua", "tests/nvim/hook_install_check.lua"]
   description = """
 Add the codriver-session-hook.lua marker to HOOK_MARKERS; arm() installs it under hooks.SessionStart in the same `nvim --clean -l` shape, with a matcher that admits startup, resume and clear. The end-to-end cross-check lives here: the installed command's output is validated against decide.
 """
   covers = ["c-5", "c-6", "c-15"]
   depends_on = ["t-8", "t-9"]
-  test_contract = ["arm() twice -> exactly one codriver entry in hooks.SessionStart", "a user's own SessionStart entry survives; a codriver entry with another plugin root is replaced", "PreToolUse, Stop and UserPromptSubmit arrays byte-identical before and after", "the registered script path exists on disk; markers do not cross-match, and `codriver-session-notes.sh` is not treated as codriver's", "the registered matcher admits sources startup, resume and clear", "cross-check: run the registered command with a linked navigator session; the watch command, the reply Write path and an rm of a message, as named in the emitted text, each get permission `allow` from decision.decide — an instruction the hook would refuse fails here", "cross-check: the watch command followed by ` &` is refused by decision.decide, so t-9's run_in_background wording is the only way the instructions can be followed"]
-  status = "pending"
+  test_contract = ["arm() twice -> exactly one codriver entry in hooks.SessionStart", "a user's own SessionStart entry survives; a codriver entry with another plugin root is replaced", "PreToolUse, Stop and UserPromptSubmit arrays byte-identical before and after", "the registered script path exists on disk; markers do not cross-match, and `codriver-session-notes.sh` is not treated as codriver's", "the registered matcher admits sources startup, resume and clear", "cross-check: run the registered command with a linked navigator session; the watch command, the reply Write path and an rm of a message, as named in the emitted text, each get permission `allow` from decision.decide — an instruction the hook would refuse fails here", "cross-check: the watch command followed by ` &` is refused by decision.decide, so t-9's run_in_background wording is the only way the instructions can be followed", "session_spec: arm() makes four installs in order — PreToolUse, Stop, UserPromptSubmit, then SessionStart with the codriver-session-hook.lua command and SESSION_START_MATCHER (user-approved: session_spec pinned three)", "hook_install_check: :CodriverStart makes four installs, the fourth for SessionStart, then terminal.open (user-approved: the check pinned three)"]
+  status = "done"
 
 [[task]]
   id = "t-13"
