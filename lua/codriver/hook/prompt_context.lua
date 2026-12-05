@@ -11,6 +11,7 @@
 local bash = require("codriver.hook.bash")
 local decision = require("codriver.hook.decision")
 local dross_policy = require("codriver.hook.dross_policy")
+local inbox = require("codriver.inbox")
 
 local M = {}
 
@@ -24,6 +25,14 @@ M.SHELL_HEADING = "Runnable shell commands (Bash) — every command in a pipelin
 M.DROSS_GROUPS_PREFIX = "- dross, any verb: "
 M.DROSS_VERBS_PREFIX = "- dross, these verbs only: "
 M.DROSS_DRIVER_ONLY_PREFIX = "- dross, driver-only (refused while navigator): "
+
+---The placeholder the inbox rm line names a file by; the probe stands in for
+---it when the line is checked against the hook.
+M.INBOX_FILE = "<file>"
+M.INBOX_RM_TAIL = " (-f and several files allowed) — delete a file in codriver's message inbox or its "
+  .. "replies/: plain paths only, nothing else on the line"
+M.INBOX_WATCH_TAIL = " — codriver's inbox watch, exactly as written, started with the Bash tool's "
+  .. "run_in_background option"
 
 M.DRIVER_TEXT = "codriver: you are the driver in this live codriver session — the keyboard is yours. "
   .. "codriver places no write restrictions on you while you drive."
@@ -71,6 +80,8 @@ local function describe(root)
     return "dross planning state"
   elseif root.kind == "memory" then
     return "this project's Claude memory directory"
+  elseif root.kind == "inbox" then
+    return "codriver's message inbox"
   end
   return "write_allow entry " .. root.label
 end
@@ -146,6 +157,31 @@ local function caveat(head)
   return " — never with " .. table.concat(names, ", ")
 end
 
+---The inbox's own shell commands (codriver.hook.inbox_bash) for each served
+---folder: the rm form and the exact watch command, each listed only when the
+---hook allows it — the rm form checked with a probe file in the folder.
+---@param sessions table[]
+---@param allows fun(payload: table): boolean
+---@return string[]
+local function inbox_shell_lines(sessions, allows)
+  local lines, seen = {}, {}
+  for _, session in ipairs(sessions) do
+    local project_dir = session.role == "navigator" and session.project_dir or nil
+    if type(project_dir) == "string" and project_dir:sub(1, 1) == "/" and not seen[project_dir] then
+      seen[project_dir] = true
+      local dir = inbox.dir(project_dir)
+      if allows({ tool = "Bash", tool_input = { command = "rm " .. dir .. "/" .. PROBE } }) then
+        table.insert(lines, "- " .. span("rm " .. dir .. "/" .. M.INBOX_FILE) .. M.INBOX_RM_TAIL)
+      end
+      local watch = inbox.watch_command(project_dir)
+      if allows({ tool = "Bash", tool_input = { command = watch } }) then
+        table.insert(lines, "- " .. span(watch) .. M.INBOX_WATCH_TAIL)
+      end
+    end
+  end
+  return lines
+end
+
 ---@param sessions table[]
 ---@param allows fun(payload: table): boolean
 ---@return string[]
@@ -202,6 +238,7 @@ local function shell_lines(sessions, allows)
   for _, command in ipairs(tests) do
     table.insert(lines, "- " .. span(command) .. " — the configured test command, exactly as written")
   end
+  extend(lines, inbox_shell_lines(sessions, allows))
   return lines
 end
 
@@ -292,12 +329,57 @@ local function effective_role(sessions)
   return navigator and "navigator" or "driver"
 end
 
+---The line naming a linked Claude's unanswered inbox messages (c-7), then a
+---line saying the inbox could not be read when the lister returned a reason
+---as its second value — or nil when there is neither. A lister that raises
+---adds nothing: the role context must reach Claude whatever the inbox does.
+---@param pending (string[]|fun(): string[], string|nil)|nil
+---@return string|nil
+local function inbox_line(pending)
+  local names, err = pending, nil
+  if type(pending) == "function" then
+    local ok, listed, reason = pcall(pending)
+    names = ok and listed or nil
+    err = ok and reason or nil
+  end
+  local lines = {}
+
+  local sorted = {}
+  for _, name in ipairs(type(names) == "table" and names or {}) do
+    if type(name) == "string" then
+      table.insert(sorted, name)
+    end
+  end
+  if #sorted > 0 then
+    -- Every codriver name has a fixed-width stem: a byte sort is send order.
+    table.sort(sorted)
+    local shown = {}
+    for i, name in ipairs(sorted) do
+      shown[i] = span(name)
+    end
+    lines[#lines + 1] = (
+      "codriver: %d unanswered message%s in codriver's inbox, oldest first: %s. "
+      .. "Answer them as codriver's session-start instructions say."
+    ):format(#sorted, #sorted == 1 and "" or "s", table.concat(shown, ", "))
+  end
+
+  -- Silence here would read as "nothing pending" when the inbox is unreadable.
+  if type(err) == "string" and err ~= "" then
+    lines[#lines + 1] = ("codriver: could not read codriver's inbox (%s) — messages may be waiting there unlisted."):format(
+      span(err)
+    )
+  end
+
+  return #lines > 0 and table.concat(lines, "\n") or nil
+end
+
 ---The prompt context for a live-session resolution (codriver.hook.live), or
 ---nil when no live session governs this Claude (c-7).
 ---@param resolution codriver.LiveResolution|nil
 ---@param ctx table|nil the decision ctx; defaults to resolution.ctx
+---@param opts { pending: (string[]|fun(): string[])|nil }|nil a linked Claude's pending inbox messages, or a lister for them
 ---@return string|nil
-function M.build(resolution, ctx)
+function M.build(resolution, ctx, opts)
   if type(resolution) ~= "table" then
     return nil
   end
@@ -334,6 +416,11 @@ function M.build(resolution, ctx)
 
   if kind == "unlinked" then
     text = text .. "\n\n" .. decision.UNLINKED_NOTE
+  else
+    local line = inbox_line(type(opts) == "table" and opts.pending or nil)
+    if line then
+      text = text .. "\n\n" .. line
+    end
   end
   return text
 end

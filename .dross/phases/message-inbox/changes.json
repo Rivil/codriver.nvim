@@ -1,0 +1,808 @@
+{
+  "phase": "message-inbox",
+  "pr": 21,
+  "base": "milestone/v0.4",
+  "base_commit": "d436d56bcf04ad00d435c0fa343303436f583042",
+  "status": "shipped",
+  "tasks": {
+    "t-1": {
+      "files": [
+        "lua/codriver/inbox.lua",
+        "tests/codriver/inbox_spec.lua",
+        "lua/codriver/init.lua"
+      ],
+      "commit": "4128b8b",
+      "completed_at": "2026-12-04T12:57:49.108616Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "inbox.write",
+          "loc": "lua/codriver/inbox.lua:333",
+          "what": "queues a message atomically (dot-temp + O_EXCL stem lock + rename) under a sortable UTC-stamp/seq name; pending() lists only completed non-dot *.md"
+        }
+      ]
+    },
+    "t-10": {
+      "files": [
+        "lua/codriver/hook/prompt_context.lua",
+        "scripts/codriver-prompt-hook.lua",
+        "tests/codriver/hook_prompt_context_spec.lua",
+        "tests/nvim/prompt_hook_check.lua"
+      ],
+      "commit": "d0525cf",
+      "completed_at": "2026-12-04T13:49:21.85712Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "prompt_context.build",
+          "loc": "lua/codriver/hook/prompt_context.lua:373",
+          "what": "prompt context names a linked Claude's pending inbox messages oldest first, labels the inbox root, and lists the decide-gated inbox rm form and watch command"
+        }
+      ]
+    },
+    "t-11": {
+      "files": [
+        "lua/codriver/init.lua",
+        "lua/codriver/winbar.lua",
+        "tests/nvim/inbox_lifecycle_check.lua",
+        "tests/nvim/command_surface_check.lua",
+        "tests/codriver/init_spec.lua"
+      ],
+      "commit": "1dbfb18",
+      "completed_at": "2026-12-04T14:38:23.152918Z",
+      "landmarks": [
+        {
+          "feature": "message inbox replies",
+          "symbol": "serve_inbox",
+          "loc": "lua/codriver/init.lua:233",
+          "what": "session start and :CodriverAttachCmd run one reply poller feeding the read-only :CodriverReplies buffer and the winbar's unanswered count"
+        }
+      ]
+    },
+    "t-12": {
+      "files": [
+        "lua/codriver/hook/claude_settings.lua",
+        "lua/codriver/session.lua",
+        "tests/codriver/hook_claude_settings_spec.lua",
+        "tests/nvim/hook_settings_check.lua",
+        "tests/codriver/session_spec.lua",
+        "tests/nvim/hook_install_check.lua"
+      ],
+      "commit": "b229425",
+      "completed_at": "2026-12-04T14:25:20.880916Z",
+      "landmarks": [
+        {
+          "feature": "hook registration",
+          "symbol": "claude_settings.SESSION_START_MATCHER",
+          "loc": "lua/codriver/hook/claude_settings.lua:25",
+          "what": "arm() registers codriver-session-hook.lua under hooks.SessionStart matched on startup|resume|clear|compact, one entry, other events untouched"
+        }
+      ]
+    },
+    "t-13": {
+      "files": [
+        "README.md",
+        "tests/codriver/readme_spec.lua"
+      ],
+      "commit": "689e731",
+      "completed_at": "2026-12-04T14:40:57.17139Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "Message inbox",
+          "loc": "README.md:231",
+          "what": "documents when :CodriverSendText queues, drafts, the folder and .gitignore entry, Claude's instructions, :CodriverReplies and the pending count"
+        }
+      ]
+    },
+    "t-14": {
+      "files": [
+        "tests/codriver/inbox_spec.lua"
+      ],
+      "commit": "9f8390c",
+      "completed_at": "2026-12-04T15:37:50.87584Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "inbox.write",
+          "loc": "tests/codriver/inbox_spec.lua:227",
+          "what": "pins the per-process seq guard so a send after Claude answers -0001 never retakes it"
+        }
+      ]
+    },
+    "t-15": {
+      "files": [
+        "tests/codriver/hook_session_context_spec.lua"
+      ],
+      "commit": "343ceca",
+      "completed_at": "2026-12-04T15:41:33.564771Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "session_context.DRAFT_HEADING",
+          "loc": "tests/codriver/hook_session_context_spec.lua:95",
+          "what": "ties the draft heading's pattern to the suffix inbox.name writes and pins the wait-for-user step"
+        }
+      ]
+    },
+    "t-16": {
+      "files": [
+        "tests/nvim/inbox_send_check.lua"
+      ],
+      "commit": "b1b9a40",
+      "completed_at": "2026-12-04T15:53:29.872248Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "gitignore.ensure_file",
+          "loc": "tests/nvim/inbox_send_check.lua:148",
+          "what": "runs the existing-.gitignore append through the real fs: CRLF kept, bytes kept, 0666 mode carried by the chmod, no duplicate"
+        }
+      ]
+    },
+    "t-17": {
+      "files": [
+        "lua/codriver/init.lua",
+        "tests/nvim/inbox_lifecycle_check.lua"
+      ],
+      "commit": "b1d02bd",
+      "completed_at": "2026-12-04T16:24:45.253214Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "stop_command",
+          "loc": "lua/codriver/init.lua:322",
+          "what": ":CodriverStop unserves the reply poller and winbar even when the server already went down without codriver"
+        }
+      ]
+    },
+    "t-18": {
+      "files": [
+        "lua/codriver/init.lua",
+        "tests/nvim/attach_cmd_check.lua"
+      ],
+      "commit": "61843b5",
+      "completed_at": "2026-12-04T16:42:13.90125Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "CodriverAttachCmd",
+          "loc": "lua/codriver/init.lua:607",
+          "what": ":CodriverAttachCmd serves the reply poller and winbar whenever the server is listening, even when the command build fails"
+        }
+      ]
+    },
+    "t-19": {
+      "files": [
+        "lua/codriver/hook/prompt_context.lua",
+        "scripts/codriver-prompt-hook.lua",
+        "tests/codriver/hook_prompt_context_spec.lua",
+        "tests/nvim/prompt_hook_check.lua"
+      ],
+      "commit": "37e8632",
+      "completed_at": "2026-12-04T16:49:19.095924Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "inbox_line",
+          "loc": "lua/codriver/hook/prompt_context.lua:338",
+          "what": "an unreadable inbox is named to a linked Claude with its reason instead of passing as empty"
+        }
+      ]
+    },
+    "t-2": {
+      "files": [
+        "lua/codriver/gitignore.lua",
+        "tests/codriver/gitignore_spec.lua"
+      ],
+      "commit": "e003482",
+      "completed_at": "2026-12-04T13:01:52.603762Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "gitignore.ensure_file",
+          "loc": "lua/codriver/gitignore.lua:181",
+          "what": "idempotently appends .codriver_messages/ to the project .gitignore (creating it exclusively; through symlinks, keeping mode)"
+        }
+      ]
+    },
+    "t-3": {
+      "files": [
+        "lua/codriver/status.lua",
+        "lua/codriver/statusline.lua",
+        "tests/codriver/status_spec.lua",
+        "tests/codriver/statusline_spec.lua"
+      ],
+      "commit": "eba5271",
+      "completed_at": "2026-12-04T13:03:38.650511Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "statusline.inbox_component",
+          "loc": "lua/codriver/statusline.lua:48",
+          "what": "renders the unanswered-message count for the winbar (nil at 0); status.describe appends the same count"
+        }
+      ]
+    },
+    "t-4": {
+      "files": [
+        "scripts/codriver-inbox-watch.lua",
+        "lua/codriver/inbox.lua",
+        "tests/codriver/inbox_spec.lua",
+        "tests/nvim/inbox_watch_check.lua"
+      ],
+      "commit": "c3b64c5",
+      "completed_at": "2026-12-04T13:07:39.537375Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "inbox.watch_command",
+          "loc": "lua/codriver/inbox.lua:435",
+          "what": "builds the exact shell string for scripts/codriver-inbox-watch.lua, which polls the inbox once a second and exits 0 naming pending messages"
+        }
+      ]
+    },
+    "t-5": {
+      "files": [
+        "lua/codriver/hook/decision.lua",
+        "tests/codriver/fixtures/write_corpus.lua",
+        "tests/codriver/hook_decision_spec.lua"
+      ],
+      "commit": "f2473aa",
+      "completed_at": "2026-12-04T13:13:59.255931Z",
+      "landmarks": [
+        {
+          "feature": "navigator write enforcement",
+          "symbol": "inbox_root",
+          "loc": "lua/codriver/hook/decision.lua:256",
+          "what": "adds the session project's .codriver_messages/ as a descendants-only writable root, dropped unless its realpath is exactly \u003cresolved project\u003e/.codriver_messages"
+        }
+      ]
+    },
+    "t-6": {
+      "files": [
+        "lua/codriver/send.lua",
+        "tests/codriver/send_spec.lua",
+        "tests/nvim/inbox_send_check.lua",
+        "lua/codriver/init.lua"
+      ],
+      "commit": "7f68ce2",
+      "completed_at": "2026-12-04T13:31:02.606428Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "send.send",
+          "loc": "lua/codriver/send.lua:119",
+          "what": "a serving session with no typable Claude terminal queues the send as an inbox message (draft on !) after ensuring the .gitignore entry"
+        }
+      ]
+    },
+    "t-7": {
+      "files": [
+        "lua/codriver/replies.lua",
+        "tests/codriver/replies_spec.lua"
+      ],
+      "commit": "7a630bf",
+      "completed_at": "2026-12-04T14:30:51.172187Z",
+      "landmarks": [
+        {
+          "feature": "message inbox replies",
+          "symbol": "replies.tick",
+          "loc": "lua/codriver/replies.lua:282",
+          "what": "polls replies/ and appends each reply stable across two sightings to the reply sink, then deletes it; the same poll reports pending-message count changes"
+        }
+      ]
+    },
+    "t-8": {
+      "files": [
+        "lua/codriver/hook/inbox_bash.lua",
+        "lua/codriver/hook/decision.lua",
+        "tests/codriver/hook_inbox_bash_spec.lua",
+        "tests/nvim/enforcement_inbox_check.lua"
+      ],
+      "commit": "35464df",
+      "completed_at": "2026-12-04T13:42:04.990607Z",
+      "landmarks": [
+        {
+          "feature": "navigator enforcement",
+          "symbol": "inbox_bash.allows",
+          "loc": "lua/codriver/hook/inbox_bash.lua:69",
+          "what": "navigator Bash may run the exact inbox watch command and rm plain paths the inbox root covers; everything else falls through to the read-only allowlist"
+        }
+      ]
+    },
+    "t-9": {
+      "files": [
+        "lua/codriver/hook/session_context.lua",
+        "scripts/codriver-session-hook.lua",
+        "tests/codriver/hook_session_context_spec.lua",
+        "tests/nvim/session_hook_check.lua"
+      ],
+      "commit": "744675a",
+      "completed_at": "2026-12-04T13:45:44.030342Z",
+      "landmarks": [
+        {
+          "feature": "message inbox",
+          "symbol": "session_context.build",
+          "loc": "lua/codriver/hook/session_context.lua:75",
+          "what": "SessionStart context telling a linked Claude to run the exact inbox watch in the background and answer each message (reply file, rm, re-arm, final-text answer) or show-and-wait on each draft"
+        }
+      ]
+    }
+  },
+  "reviews": {
+    "t-1": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-12",
+          "text": "Quiet fallback in the free-check: default fs.lstat (lua/codriver/inbox.lua:105) turns every uv.fs_lstat error into nil, so it reads as 'does not exist'. In write() (lua/codriver/inbox.lua:312), an lstat failure on `\u003cstem\u003e.md` or `\u003cstem\u003e.draft.md` other than ENOENT (EACCES, EIO) therefore counts as a free stem, and the rename at :316 replaces an existing message. Only treat a stem as free on ENOENT; surface any other error.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-11",
+          "text": "Swallowed error: default fs.create discards the result of uv.fs_close(fd) (lua/codriver/inbox.lua:88), and its uv.fs_unlink(path) on a short write (:90), with no comment. A failed close can mean the bytes never reached the file, yet the temp is still renamed into place as a complete message.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "text": "Quiet fallback: default fs.readdir (lua/codriver/inbox.lua:113) drops the error from uv.fs_scandir and returns nil, and the uv.fs_scandir_next loop (:119) treats an error the same as end-of-listing. pending() then returns {} for an unreadable folder as if it were missing or empty, with nothing logged or surfaced. sweep_stale's `fs.readdir(dir) or {}` (:246) does the same.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "text": "Uncommented discarded unlink results: sweep_stale fs.unlink (lua/codriver/inbox.lua:250); lock release fs.unlink(lock) (:313, :317); temp cleanup fs.unlink(temp) (:319, :327, :332). If the stale-lock unlink fails, that seq is skipped with no trace. If a cleanup unlink fails, the temp or lock stays behind even though the contract says they are removed. Either handle these or add a comment saying why ignoring them is safe (for example, the 60 s sweep reclaims a leftover lock).",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "File not listed in the task: lua/codriver/init.lua (version patch 4 -\u003e 5). The task's files list only inbox.lua and inbox_spec.lua.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-12",
+          "text": "The 'message then a draft in one second' test cannot catch the mistake its contract line names. The in-process last_seq makes the draft start at -0002 regardless, so a lock or free-check keyed on the full final name would still pass it. The draft-held-stem and held-lock tests do cover stem keying, so the contract is met overall, but this test does not discriminate on its own.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "last_stamp/last_seq is one value per process, not per folder. Writes to two projects in the same second skip seqs in the second folder, but sort order is unaffected.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Default create does not fsync before the rename. Atomic visibility holds, but after a crash a file might exist without its full contents.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "M.default_fs() (the vim.uv adapter: mkdir_p, create with \"wx\", lstat mtime.sec, scandir loop) has no test; every case uses the in-memory fake, so a mistake in the real adapter would not be caught here",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "lua/codriver/init.lua (patch 4 -\u003e 5) is not in the task's file list; the existing init_spec 'tracks the dross phase version' test needs this bump",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "sweep_stale also removes dot-prefixed .tmp temps older than 60 s, not only locks; this goes beyond the record's wording but is harmless because temps never count as pending",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "last_stamp/last_seq are module-global, so they are shared across inbox folders for different projects; at worst a write skips some sequence numbers, and it never collides with an existing name",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-10": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-7",
+          "text": "scripts/codriver-prompt-hook.lua pending(): `return (inbox.pending(inbox.dir(project_dir)))` drops pending()'s second return (the unreadable-folder error); Claude gets no inbox line and no sign the inbox could not be read. The comment beside it gives a reason, so this is not counted as a swallowed error, but the context could say the inbox is unreadable.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-11",
+          "text": "tests/nvim/prompt_hook_check.lua c-11 check: the temp (`.…-0002.md-1-1.tmp`) and the lock (`.…-0002.lock`) both end in something other than .md, so the .md suffix filter alone keeps them out; a dot-prefixed `.md` name would test the dot rule itself.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "inbox_line() sorts names again even though inbox.pending already sorts them; harmless and it keeps the injected-list path correct.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-11": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-16",
+          "text": "stop_command returns early on result.already_stopped (lua/codriver/init.lua ~322) without unserve_inbox(), so a session that went down by another route keeps its reply poller and winbar; serve_inbox() also leaves a running poller alone even if state.serving() now names a different project folder",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": ":CodriverAttachCmd only calls serve_inbox() when attach.run() returns a command, but run() has already brought the server up via ensure_server() before command construction can fail (attach.lua:209-211), leaving a served session with no poller or indicator",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "inbox_pending() in init.lua counts a partial listing on a readdir/stat error (commented), whereas replies.tick deliberately keeps the last count instead, so :CodriverStatus and the winbar can disagree while the inbox folder is unreadable",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Wiring the poller and indicator into :CodriverAttachCmd goes beyond the task description; it stays inside declared files and the new lifecycle check covers it",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-12": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-6",
+          "text": "SESSION_START_MATCHER (lua/codriver/hook/claude_settings.lua) also admits `compact`, beyond the description's startup/resume/clear; the reason is given in a comment, and the tests only check that the three required sources are present",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/hook_settings_check.lua header still says the check is 'only about install()'s I/O contract', but section 6 now runs a full arm() plus a hook/decision cross-check",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Unrelated tidy in tests/nvim/hook_settings_check.lua: the fs_rename stub changed from function(...) to function(); harmless",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-13": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-10",
+          "text": "The tmux/in-editor-terminal test only checks that any sentence naming them also contains 'queues nothing'. A sentence that said tmux queues files and also contained that phrase would still pass, but the current wording is plainly correct.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The README describes the reply path as replies/\u003cmessage\u003e.reply.md, where \u003cmessage\u003e is the full message file name (so foo.md.reply.md). This matches inbox.lua:199 and session_context.REPLY_PATH.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-2": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-9",
+          "text": "lua/codriver/gitignore.lua:83 discards the return of uv.fs_close(fd) on the fstat-failure path with no comment giving the reason; only the close at line 87 is commented. Add a reason comment or handle the result.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-9",
+          "text": "ensure_file's absent-file branch checks with lstat (ENOENT), then write_atomic renames over the path. A .gitignore created between the check and the rename would be overwritten and its contents lost. The window is rare, but the rename is not exclusive.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-9",
+          "text": "default_fs (the real vim.uv path: wx open, fs_lstat errname codes, mode % 4096, realpath) has no test. The unwritable-dir, symlink and 0600 contract lines are checked only against the in-memory fake, so a mismatch between the fake and luv would go unnoticed.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "A newly created .gitignore is chmodded to 0644 outright, ignoring the user's umask. This is consistent with keeping an existing file's mode, but it differs from what a plain file creation would give.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-9",
+          "text": "M.default_fs() (the real vim.uv path) is never tested: the symlink, mode-keeping, \"wx\" exclusive create and EACCES contracts are only checked against the in-memory fake, so a mistake in what luv returns (e.g. the error-name third return of fs_lstat/fs_open) would not be caught. A headless-Neovim test against a temp directory would cover it.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "default_fs read() relies on one uv.fs_read(fd, st.size, 0) call returning the whole file; that holds for regular .gitignore files, but nothing loops on a short read.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "In lua/codriver/gitignore.lua, the comment on fs.create's cleanup unlink says it is removing a 'temp', but ensure_file also calls create on .gitignore itself. The cleanup is still correct there (it removes the half-written file codriver just created); only the comment is inaccurate.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-3": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "criterion": "c-8",
+          "text": "The byte-identical table in tests/codriver/status_spec.lua leaves out the describe(nil) fixture. A nil snapshot has no inbox_pending, so the suffix is empty by construction and nothing is lost.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The inbox_component text is '%d unanswered', without the word 'messages' that the :CodriverStatus line uses. That's consistent with the short winbar labels and allowed by the contract, which only requires the count.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-4": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-5",
+          "text": "lua/codriver/inbox.lua:405-418 plugin_root: when realpath(root) fails it falls back to the unresolved root and records no error. The docstring covers 'realpath not available' but not 'realpath failed'. This matters because the comment itself says the hook and Neovim must agree on the string byte for byte, so a silent fallback could produce a command the hook does not allow. Failure is unlikely, since the module was loaded from that directory.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "inbox.plugin_root resolves symlinks with vim.uv.fs_realpath, but session.lua:75-78 (the existing hook commands) uses vim.fn.resolve with fnamemodify ':p:h:h:h'. Whichever sibling task wires the hook allowlist must build the root the same way, or the exact-string match from locked decision watch_command can drift.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "plugin_root turns a relative debug source into an absolute one using $PWD. $PWD can be stale after a chdir. realpath hides this in Neovim, but a pure-Lua caller gets a path relative to the wrong directory.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/inbox_watch_check.lua times the 'already pending -\u003e exits within 0.5 s' case including the startup of sh -c and nvim --clean, which may be flaky on a loaded CI host.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The c-11 case covers the dot-temp, .x.md.lock, replies/x.md.reply.md and notes.txt all at once, which matches the test_contract line.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-5": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "criterion": "c-3",
+          "text": "lua/codriver/hook/prompt_context.lua:69-76 describe() switches on root.kind over dross|memory with a silent catch-all; the new \"inbox\" kind (declared at lua/codriver/hook/decision.lua:238) falls into it and the navigator prompt would label the inbox \"write_allow entry .codriver_messages/\". Not in a branch this diff changes and the prompt-listing sub-surface is not claimed by t-5, but a sibling task must add an inbox arm.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "inbox_root requires the folder's own realpath to equal \u003cresolved project\u003e/.codriver_messages, so symlinked-out, symlinked-within and dangling folders all drop the root; tests cover each case plus the /tmp -\u003e /private/tmp parent case.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-6": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "default_deps.inbox_write (inbox.dir + inbox.write wiring) and ensure_gitignore are exercised only by tests/nvim/inbox_send_check.lua, not the unit spec; adequate given the real-git check",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "c-14 unit test checks draft flags and the notification wording, but not file names; the real check confirms exactly one *.draft.md with matching bytes",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-7": {
+      "outcome": "pass",
+      "rounds": 2,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "BLOCKING",
+          "criterion": "c-16",
+          "text": "lua/codriver/replies.lua:299 discards timer:start()'s return (luv returns 0 or nil, err, name on failure) with no comment: if it fails, nothing ever polls while running() reports true and no message is shown, a quiet failure of c-16 ingestion. lua/codriver/replies.lua:315 likewise discards timer:stop()'s result uncommented. Check the result and report it, or comment why the discard is safe.",
+          "resolution": "fixed in the fix round"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "FLAG",
+          "text": "lua/codriver/replies.lua:94 default fs.read issues one uv.fs_read(fd, st.size, 0) and returns whatever comes back as the whole file; libuv does not guarantee a full read in one call, so a short read would append a truncated reply and then delete the file.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "default_fs()'s sub-second lstat and inode-checked read are not exercised by any test; all specs use the in-memory fake fs.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "default_fs lstat builds a fractional mtime (sec + nsec/1e9), and tostring keeps only about 14 significant digits. That leaves roughly 0.1 ms resolution in the stability key at replies.lua:311, which is acceptable but coarser than the nsec the comment implies.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "Stability is judged by lstat at tick time, but fs.read reads up to the fstat size at read time. Bytes appended after the second matching sighting would still be read, and a writer pausing more than INTERVAL_MS mid-write can still produce a partial read. This is the limit of the two-sighting design, not a defect of this diff.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 2,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "The 'never touches a window or focus' test replaces vim.api with a spy, but replies.lua never references vim.api. The test guards against regressions rather than exercising a code path today.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-8": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "tests/nvim/enforcement_inbox_check.lua:503 discards the harness.run result of an allowed command without a comment; harmless because the only allowed rm is checked afterwards through message_gone, but a one-line comment would make that explicit",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "lua/codriver/hook/decision.lua:406-408 reflows the test-commands rule string (formatter churn, no behaviour change) — unrelated to this task",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "inbox_bash_allows builds every writable root, including the memory-dir resolution and its realpath calls, on each navigator Bash call just to find the inbox root; it is correct, only wasteful",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "rm of a symlink inside the inbox is refused even though rm would only remove the link; this is conservative and matches the test_contract",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    },
+    "t-9": {
+      "outcome": "pass",
+      "rounds": 1,
+      "findings": [
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "scripts/codriver-session-hook.lua header says it is registered by codriver.hook.claude_settings.install(), but nothing under lua/ registers a SessionStart hook yet; this task's record does not claim registration, so presumably a sibling task owns it. Until then the comment describes something that does not exist yet.",
+          "resolution": "non-blocking, left"
+        },
+        {
+          "round": 1,
+          "kind": "quality",
+          "severity": "NOTE",
+          "text": "When state.probe finds a live pid but an unreadable record, it returns {live = true} with no project_dir. build() then returns nil and the hook prints nothing, which is a reasonable fail-open, but no test exercises it.",
+          "resolution": "non-blocking, left"
+        }
+      ]
+    }
+  }
+}

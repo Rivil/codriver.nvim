@@ -172,6 +172,43 @@ harness.expect_contains(unlinked, "navigator", "unlinked context")
 harness.expect_contains(unlinked, ":CodriverStart", "unlinked context")
 harness.expect_contains(unlinked, decision.UNLINKED_NOTE, "unlinked context")
 
+-- ---------------------------------------------------------------------------
+-- 5. c-7/c-11: a linked Claude hears about pending messages, and only those
+-- ---------------------------------------------------------------------------
+
+local inbox = require("codriver.inbox")
+local INBOX = inbox.dir(P)
+
+local empty_dir = expect_context(harness.run_prompt_hook(payload(P), LINKED_ENV), "linked, no inbox folder")
+harness.expect_not_contains(empty_dir, "unanswered", "linked context with no inbox folder")
+
+vim.fn.mkdir(INBOX .. "/replies", "p")
+local empty = expect_context(harness.run_prompt_hook(payload(P), LINKED_ENV), "linked, empty inbox")
+harness.expect_not_contains(empty, "unanswered", "linked context with an empty inbox")
+harness.expect_eq(empty, empty_dir, "an empty inbox folder must change nothing")
+
+local MESSAGE = "20261204T101500-0001.md"
+harness.write(INBOX .. "/" .. MESSAGE, "a message")
+harness.write(INBOX .. "/.20261204T101500-0002.md-1-1.tmp", "half written")
+harness.write(INBOX .. "/.20261204T101500-0002.lock", "")
+harness.write(INBOX .. "/replies/" .. inbox.reply_name("20261204T101400-0001.md"), "an answer")
+local pending = expect_context(harness.run_prompt_hook(payload(P), LINKED_ENV), "linked, one pending")
+harness.expect_contains(pending, "1 unanswered message in", "linked context with one pending message (c-7)")
+harness.expect_contains(pending, "`" .. MESSAGE .. "`", "linked context with one pending message")
+harness.expect_not_contains(pending, "0002", "a temp or lock counted as pending (c-11)")
+harness.expect_not_contains(pending, "reply.md`", "a reply counted as pending (c-11)")
+
+-- An inbox that cannot be listed is named, with the reason, never passed off
+-- as an empty one — and the role context still arrives.
+harness.expect(vim.uv.fs_chmod(INBOX, 0), "cannot chmod %s", INBOX)
+local unreadable_result = harness.run_prompt_hook(payload(P), LINKED_ENV)
+harness.expect(vim.uv.fs_chmod(INBOX, tonumber("755", 8)), "cannot restore the mode of %s", INBOX)
+local unreadable = expect_context(unreadable_result, "linked, unreadable inbox")
+harness.expect_contains(unreadable, "could not read codriver's inbox", "linked context with an unreadable inbox")
+harness.expect_match(unreadable, "permission denied", "the unreadable inbox's reason")
+harness.expect_contains(unreadable, "navigator", "linked context with an unreadable inbox keeps the role")
+harness.expect_not_contains(unreadable, "unanswered", "an unreadable inbox listed as pending")
+
 state.clear()
 
 harness.ok(

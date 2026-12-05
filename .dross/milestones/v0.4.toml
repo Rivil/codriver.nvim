@@ -1,4 +1,4 @@
-phases = ["unlinked-session-guard", "navigator-writes", "scoped-test-commands", "external-terminal-tmux"]
+phases = ["unlinked-session-guard", "navigator-writes", "scoped-test-commands", "external-terminal-tmux", "message-inbox"]
 
 [milestone]
   version = "v0.4"

@@ -196,6 +196,7 @@ environment variables, port, or lockfile path by hand.
 | `:CodriverSend` (`<leader>cs`)              | Send the buffer/visual selection as an at-mention       |
 | `:CodriverAdd` / `:CodriverTreeAdd`         | Add a file or tree selection to context                 |
 | `:CodriverSendText` (`<leader>cS`)          | Send text to the terminal and submit it                 |
+| `:CodriverReplies`                          | Open Claude's replies to queued messages (read-only)    |
 | `:CodriverDiffAccept` / `:CodriverDiffDeny` | Accept / reject the current proposed diff               |
 | `:CodriverCloseAllDiffs`                    | Close pending diffs, leaving accepted ones              |
 | `:CodriverSelectModel`                      | Pick a model and open the terminal with it              |
@@ -226,6 +227,38 @@ toolchain) run `:checkhealth codriver`.
 
 Running `:CodriverStart` again while a session is live reports the existing
 session rather than erroring.
+
+### Message inbox
+
+When Claude runs outside Neovim, started from the command `:CodriverAttachCmd`
+copies in a terminal codriver cannot type into, `:CodriverSendText` queues the
+text as a message file instead of typing it. With Claude in codriver's
+in-editor terminal or in tmux, it types into Claude's prompt as before and
+queues nothing.
+
+Messages go in `.codriver_messages/` at the root of the project the session
+serves, one Markdown file per send, named so they sort in the order sent. Each
+appears there only once it is fully written. The first send adds
+`.codriver_messages/` to the project's `.gitignore` (creating the file if there
+is none), so message files never show up in `git status`. With no Claude
+connected yet the message is still queued, and the next linked Claude picks it
+up. `:CodriverSendText!` queues a **draft** (`*.draft.md`) instead: Claude
+shows it to you, deletes it and waits, never acting on it.
+
+At session start a linked Claude is told to keep a watch on the folder running
+in the background. For each message it reads it, answers it in its session,
+writes its answer to `.codriver_messages/replies/<message>.reply.md`, deletes
+the message and re-arms the watch. Even while navigator it may write inside the
+folder and `rm` files in it, and nothing else that the role refuses.
+
+Codriver picks each reply up within two seconds, says Claude replied without
+moving your cursor, and appends it, headed by the message it answers, to a
+read-only buffer that `:CodriverReplies` opens. Review-on-save prompts go
+through the inbox too when it is in use, so their answers also arrive in
+`:CodriverReplies`.
+
+While messages wait unanswered, `:CodriverStatus` says how many and the winbar
+shows the count. With none pending, neither mentions the inbox.
 
 ## Architecture
 

@@ -17,7 +17,7 @@ local M = {}
 M.version = {
   major = 0,
   minor = 4,
-  patch = 4,
+  patch = 5,
 }
 
 ---@return string
@@ -32,8 +32,10 @@ local autosave = require("codriver.review.autosave")
 local commands = require("codriver.commands")
 local config = require("codriver.config")
 local dross = require("codriver.dross")
+local inbox = require("codriver.inbox")
 local keymaps = require("codriver.keymaps")
 local ownership = require("codriver.ownership")
+local replies = require("codriver.replies")
 local send = require("codriver.send")
 local session = require("codriver.session")
 local state = require("codriver.hook.state")
@@ -150,6 +152,107 @@ local function session_opts()
   return { tmux = M.config ~= nil and M.config.tmux ~= nil }
 end
 
+---The buffer :CodriverReplies shows, once made.
+---@type integer|nil
+local reply_buf = nil
+
+---The reply buffer: one read-only scratch buffer holding every reply this
+---Neovim has taken in, newest at the bottom (locked: reply_display). Made on
+---first use, and again if the user wiped it.
+---@return integer bufnr
+local function reply_buffer()
+  if reply_buf and vim.api.nvim_buf_is_valid(reply_buf) and vim.api.nvim_buf_is_loaded(reply_buf) then
+    return reply_buf
+  end
+  -- Unlisted scratch: buftype=nofile, bufhidden=hide, no swapfile.
+  reply_buf = vim.api.nvim_create_buf(false, true)
+  -- The name is cosmetic: a leftover buffer holding it only costs the label.
+  pcall(vim.api.nvim_buf_set_name, reply_buf, "codriver://replies")
+  vim.bo[reply_buf].filetype = "markdown"
+  vim.bo[reply_buf].modifiable = false
+  vim.bo[reply_buf].readonly = true
+  return reply_buf
+end
+
+---Append one reply block to the reply buffer. Touches no window: the user
+---keeps typing wherever they were (c-16).
+---@param lines string[]
+local function append_reply(lines)
+  local buf = reply_buffer()
+  local first = vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
+  -- 'readonly' lifted too, or the first append warns W10 at the user.
+  vim.bo[buf].modifiable = true
+  vim.bo[buf].readonly = false
+  -- The buffer goes back to read-only even if the append fails.
+  local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, first and 0 or -1, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].readonly = true
+  if not ok then
+    notify("codriver: could not add Claude's reply to the reply buffer — " .. tostring(err), vim.log.levels.ERROR)
+  end
+end
+
+---`:CodriverReplies` — open the reply buffer in a split, or go to the window
+---already showing it.
+local function replies_command()
+  local buf = reply_buffer()
+  local win = vim.fn.bufwinid(buf)
+  if win ~= -1 then
+    vim.api.nvim_set_current_win(win)
+    return
+  end
+  vim.cmd("split")
+  vim.api.nvim_win_set_buf(0, buf)
+end
+
+---How many messages wait unanswered in the served inbox, read fresh from disk;
+---nil while no project is served.
+---@return integer|nil
+local function inbox_pending()
+  local dir = state.serving()
+  if not dir then
+    return nil
+  end
+  -- On a listing error the names are what could be read: the best count there is.
+  local names = inbox.pending(inbox.dir(dir))
+  return #names
+end
+
+---The session snapshot :CodriverStatus describes, with the inbox count (c-8).
+---@return CodriverStatusSnapshot|table
+local function snapshot()
+  local snap = session.snapshot()
+  snap.inbox_pending = inbox_pending()
+  return snap
+end
+
+---Bring up what a running session shows: the winbar indicator, and the one
+---poller that takes in Claude's replies and keeps the winbar's inbox count
+---current. A poller already running is left alone — restarting it would
+---forget a reply it took in but could not delete, and append it again.
+local function serve_inbox()
+  -- The indicator exists only while a session does (c-4, no_session_lifecycle).
+  winbar.show()
+
+  local dir = state.serving()
+  if not dir or replies.running() then
+    return
+  end
+  -- start() says why at WARN when it cannot run a timer; the session stands.
+  replies.start({
+    dir = inbox.dir(dir),
+    sink = append_reply,
+    notify = notify,
+    on_pending = winbar.set_inbox,
+  })
+end
+
+---Take down what serve_inbox() brought up.
+local function unserve_inbox()
+  replies.stop()
+  winbar.hide()
+end
+
 ---Open a session, and say where it is.
 ---@param reload boolean re-read the test-commands file first (reload_timing):
 ---every :CodriverStart does, already running or not; auto_start does not,
@@ -174,14 +277,14 @@ local function start_session(reload)
     notify("codriver: no active dross phase — this session is running untracked", vim.log.levels.WARN)
   end
 
-  -- The indicator exists only while a session does (c-4, no_session_lifecycle):
-  -- shown here, on the one path that actually brings a session up.
-  winbar.show()
+  -- Shared by :CodriverStart and auto_start, the paths that bring a session
+  -- up with its terminal.
+  serve_inbox()
 
   -- Reported through the same formatter as `:CodriverStatus`, so "started" and
   -- "already running" answer the question the user actually asked — which port,
   -- and is Claude on it — in one shape rather than two.
-  local line = status.describe(session.snapshot())
+  local line = status.describe(snapshot())
   if result.already_running then
     line = line .. " (session already running)"
   end
@@ -217,6 +320,10 @@ local function stop_command()
   local result = session.stop(session_opts())
 
   if result.already_stopped then
+    -- The server can go down without codriver (stopped directly, or died):
+    -- the poller and indicator would then outlive it. Idempotent when nothing
+    -- was served.
+    unserve_inbox()
     -- Not an error: stopping what is already stopped is the state you wanted.
     notify("codriver: no session to stop")
     return
@@ -227,16 +334,16 @@ local function stop_command()
     return
   end
 
-  -- Cleared only on a genuine stop — not above, where the server never came
-  -- down and the indicator is still describing a real session.
-  winbar.hide()
+  -- Not on the error path above: there the server never came down, and the
+  -- indicator and poller still serve a real session.
+  unserve_inbox()
 
   notify(result.port and ("codriver: session on port %d stopped"):format(result.port) or "codriver: session stopped")
 end
 
 ---Answer "is this thing on?" in one line.
 local function status_command()
-  notify(status.describe(session.snapshot()))
+  notify(status.describe(snapshot()))
 end
 
 ---Report who now holds the keyboard, in the one phrasing per role that every
@@ -447,6 +554,8 @@ function M.setup(opts)
       test_command = resolved.codriver.test_command,
       bash_allow = resolved.codriver.bash_allow,
       write_allow = resolved.codriver.write_allow,
+      -- The Stop hook renders a review only when the live record says so.
+      review_on_save = resolved.codriver.review_on_save,
       address = address,
     })
   end
@@ -491,9 +600,21 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("CodriverTasks", tasks.open, { desc = "List the current dross phase's tasks" })
   -- Wrapped, not handed attach.run directly: the command's own args table
   -- would arrive as run()'s `deps`. run() brings the server up itself (c-4).
+  -- That Claude runs outside Neovim — the inbox's own case — so the session it
+  -- brings up gets the reply poller and indicator a :CodriverStart one does.
+  -- Served on the server, not on run()'s result: the server comes up before
+  -- the command is built, and a build that fails still leaves it listening.
   vim.api.nvim_create_user_command("CodriverAttachCmd", function()
     attach.run()
+    if session.snapshot().listening then
+      serve_inbox()
+    end
   end, { desc = "Copy a shell command that starts a Claude linked to this Neovim" })
+  vim.api.nvim_create_user_command(
+    "CodriverReplies",
+    replies_command,
+    { desc = "Open the read-only buffer of Claude's replies to queued messages" }
+  )
 
   -- After every command above is registered, so a keymap never fires into a
   -- command that does not exist yet.
@@ -512,7 +633,7 @@ function M.setup(opts)
     group = "CodriverShutdown",
     callback = function()
       state.clear()
-      winbar.hide()
+      unserve_inbox()
       -- Not session.stop(): the vendored shutdown autocmd in this same group
       -- has already stopped the server by now, so stop() would find nothing to
       -- do. The window is killed directly, synchronously, before Neovim goes

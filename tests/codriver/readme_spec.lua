@@ -162,3 +162,88 @@ describe("README test_commands.lua", function()
     )
   end)
 end)
+
+describe("README message inbox", function()
+  local inbox = require("codriver.inbox")
+  local readme = read_readme()
+
+  ---The `### Message inbox` section, heading to the next heading, or nil.
+  ---@return string|nil
+  local function section()
+    local start = readme:find("\n### Message inbox\n", 1, true)
+    if not start then
+      return nil
+    end
+    local stop = readme:find("\n#+ ", start + 1)
+    return readme:sub(start, stop and stop - 1 or #readme)
+  end
+
+  ---The section's sentences, lowered, with whitespace collapsed.
+  ---@return string[]
+  local function sentences()
+    local flat = (section() or ""):gsub("%s+", " "):lower()
+    local out = {}
+    for sentence in (flat .. " "):gmatch("(.-[%.:!?]) ") do
+      out[#out + 1] = sentence
+    end
+    return out
+  end
+
+  it("names the folder from the module, drafts, replies, .gitignore and where the count shows", function()
+    local text = section()
+    assert.is_truthy(text, "README must have a ### Message inbox section")
+    for _, needle in ipairs({
+      inbox.DIR .. "/",
+      inbox.DIR .. "/" .. inbox.REPLIES .. "/",
+      ":CodriverSendText!",
+      "draft",
+      ":CodriverReplies",
+      ":CodriverStatus",
+      "winbar",
+      ".gitignore",
+    }) do
+      assert.is_truthy(text:find(needle, 1, true), "the Message inbox section must mention " .. needle)
+    end
+  end)
+
+  it("keeps the inbox to a Claude outside Neovim: tmux and the terminal queue nothing", function()
+    local flat = (section() or ""):gsub("%s+", " "):lower()
+    assert.is_truthy(
+      flat:find("outside neovim", 1, true),
+      "the section must say the inbox is for Claude outside Neovim"
+    )
+
+    local named = 0
+    for _, sentence in ipairs(sentences()) do
+      if sentence:find("tmux", 1, true) or sentence:find("in-editor terminal", 1, true) then
+        named = named + 1
+        assert.is_truthy(
+          sentence:find("queues nothing", 1, true),
+          "a sentence naming tmux or the in-editor terminal must say it queues nothing: " .. sentence
+        )
+      end
+    end
+    assert.is_true(named > 0, "the section must say what happens with tmux and the in-editor terminal (c-13)")
+  end)
+
+  it("says review-on-save answers also arrive in :CodriverReplies", function()
+    local found = false
+    for _, sentence in ipairs(sentences()) do
+      if sentence:find("review-on-save", 1, true) and sentence:find(":codriverreplies", 1, true) then
+        found = true
+      end
+    end
+    assert.is_true(found, "one sentence must tie review-on-save answers to :CodriverReplies")
+  end)
+
+  it("lists :CodriverReplies in the Usage command table", function()
+    local usage = readme:find("\n## Usage\n", 1, true)
+    assert.is_truthy(usage, "README must have a Usage section")
+    local after = readme:find("\n## ", usage + 1, true) or #readme
+    local table_rows = readme:sub(usage, after)
+    assert.is_truthy(
+      table_rows:find("\n| `:CodriverReplies`", 1, true),
+      "the Usage command table must have a :CodriverReplies row"
+    )
+  end)
+end)

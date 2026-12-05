@@ -1,0 +1,315 @@
+[verify]
+  phase = "message-inbox"
+  generated_at = 2026-12-04T16:51:35.776883Z
+  verdict = "pass"
+  finalized = true
+  finalized_at = 2026-12-04T16:53:53.508206Z
+  measured_commit = "71c9236855b1382275723b47025ee2894d694628"
+  measured_tree = "f9f10bab06e1a72a09207c3d417807de347f6cb9"
+
+[summary]
+  mutation_status = "skipped"
+  measured_on = "local"
+  mutation_score = 0.0
+  mutants_killed = 0
+  mutants_survived = 0
+  mutants_not_covered = 0
+  mutants_no_block = 0
+  mutants_test_gap = 0
+  mutants_in_scope = 0
+  unclassified_in_scope = 0
+  criteria_total = 16
+  criteria_covered = 16
+  criteria_uncovered = 0
+
+[[criterion]]
+  id = "c-1"
+  status = "covered"
+  tests = ["tests/codriver/send_spec.lua:100 — 'queues the exact text for a connected Claude outside Neovim, instead of warning (c-1)'", "tests/nvim/inbox_send_check.lua:93 — real :CodriverStart, one pending file, bytes == TEXT, INFO 'queued', no old warning"]
+  notes = "Exact bytes, one write, vendored send never called, INFO 'queued'. Unchanged since the last verify."
+
+[[criterion]]
+  id = "c-2"
+  status = "covered"
+  tests = ["tests/nvim/inbox_send_check.lua:209 — blocked inbox: ERROR 'could not queue', snapshot unchanged; next save's prompt carries the dropped change, then snapshot advances", "tests/codriver/send_spec.lua:161 — failed write returns false, never says 'queued'"]
+  notes = "Snapshot-advances-only-on-write proven on a real Neovim with a real failed write."
+
+[[criterion]]
+  id = "c-3"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:752 — Write/Edit/MultiEdit/NotebookEdit allowed for message and reply", "tests/codriver/hook_inbox_bash_spec.lua:31 — rm allowed, several files, drafts and replies", "tests/nvim/enforcement_inbox_check.lua:108 — real hook: rm_message and write_reply allowed and take effect", "tests/codriver/hook_prompt_context_spec.lua:538 — 'lists the inbox as codriver's message inbox'"]
+  notes = "Allow side asserted per tool and through the real hook."
+
+[[criterion]]
+  id = "c-4"
+  status = "covered"
+  tests = ["tests/codriver/hook_decision_spec.lua:769 — denies the folder itself, '..' escapes, link/x, sibling-prefix dir", "tests/codriver/hook_inbox_bash_spec.lua:43 — denies rm -r/-rf/-R/--recursive/-d and the folder itself", "tests/codriver/hook_inbox_bash_spec.lua:62 — refuses an rm that also names another path", "tests/nvim/enforcement_inbox_check.lua:103 — real hook: symlink Writes/rms and rm -rf .codriver_messages denied"]
+  notes = "Every named escape has a deny assertion."
+
+[[criterion]]
+  id = "c-5"
+  status = "covered"
+  tests = ["tests/nvim/inbox_watch_check.lua:141 — a new message ends the watch within 2 s (real process, timed)", "tests/nvim/inbox_watch_check.lua:159 — a pending message ends the watch at once", "tests/nvim/inbox_watch_check.lua:129 — empty folder: not exited after 3 s"]
+  notes = "All three clauses timed against the real watch command."
+
+[[criterion]]
+  id = "c-6"
+  status = "covered"
+  tests = ["tests/codriver/hook_session_context_spec.lua:45 — watch command, run in the background", "tests/codriver/hook_session_context_spec.lua:116 — read/reply/delete/re-arm/answer pinned and ordered", "tests/nvim/session_hook_check.lua:64 — real hook for startup/resume/clear emits SessionStart context", "tests/nvim/hook_settings_check.lua:121 — SessionStart registered once, matcher admits startup|resume|clear"]
+  notes = "Text, order, registration and emission each asserted."
+
+[[criterion]]
+  id = "c-7"
+  status = "covered"
+  tests = ["tests/codriver/hook_prompt_context_spec.lua:430 — '2 unanswered messages', a.md before b.md", "tests/codriver/hook_prompt_context_spec.lua:452 — none pending: output identical to no-inbox", "tests/nvim/prompt_hook_check.lua:182 — real hook: no line for empty/missing folder, one pending named", "tests/codriver/hook_prompt_context_spec.lua:500 + tests/nvim/prompt_hook_check.lua:201 — unreadable inbox named with its reason, role kept, never listed as pending (t-19)"]
+  notes = "t-19 closed the dropped-error FLAG: an unreadable inbox is named, not passed off as empty, unit and real-hook (chmod 0)."
+
+[[criterion]]
+  id = "c-8"
+  status = "covered"
+  tests = ["tests/nvim/inbox_lifecycle_check.lua:146 — '1'/'2 unanswered' in the real winbar and :CodriverStatus; cleared when files go", "tests/codriver/status_spec.lua:119 — 0/nil pending: byte-identical pre-inbox line", "tests/nvim/inbox_lifecycle_check.lua:275 — :CodriverStop with the server already down clears winbar and poller (t-17)", "tests/nvim/attach_cmd_check.lua:211 — failed attach command build still serves winbar and poller (t-18)"]
+  notes = "Wiring proven end to end; t-17/t-18 close both lifecycle FLAGs with real-Neovim checks."
+
+[[criterion]]
+  id = "c-9"
+  status = "covered"
+  tests = ["tests/codriver/gitignore_spec.lua:98 — creates/appends, keeps existing bytes and CRLF", "tests/codriver/gitignore_spec.lua:143 — idempotent, no duplicate", "tests/nvim/inbox_send_check.lua:109 — real git status shows no .codriver_messages after create", "tests/nvim/inbox_send_check.lua:148 — real vim.uv append to an existing CRLF .gitignore: exact bytes, mode 0666 kept, no duplicate on a later send (t-16)"]
+  notes = "t-16 closed the FLAG: the append path now runs on a real disk."
+
+[[criterion]]
+  id = "c-10"
+  status = "covered"
+  tests = ["tests/codriver/readme_spec.lua:192 — Message inbox section names folder, replies/, :CodriverSendText!, draft, :CodriverReplies, :CodriverStatus, winbar, .gitignore", "tests/codriver/readme_spec.lua:209 — 'outside neovim'; tmux/in-editor sentences say 'queues nothing'"]
+  notes = "Each README paragraph carries an asserted term; keyword-anchored."
+
+[[criterion]]
+  id = "c-11"
+  status = "covered"
+  tests = ["tests/codriver/inbox_spec.lua:171 — no non-dot name before the rename; pending empty mid-write", "tests/nvim/inbox_watch_check.lua:140 — real watch ignores temp and lock", "tests/nvim/prompt_hook_check.lua:192 — real prompt hook does not count temp or lock", "tests/nvim/inbox_lifecycle_check.lua:171 — :CodriverStatus/winbar unchanged with only temp/lock"]
+  notes = "All three consumers tested against the writer's real temp shape."
+
+[[criterion]]
+  id = "c-12"
+  status = "covered"
+  tests = ["tests/codriver/inbox_spec.lua:208 — three same-second writes take -0001..-0003, next second sorts after", "tests/codriver/inbox_spec.lua:227 — delete -0001 then send in the same second: takes -0003, never retakes -0001 (t-14)", "tests/codriver/inbox_spec.lua:278 — held lock moves second writer on, both survive", "tests/codriver/inbox_spec.lua:316 — existing file never overwritten"]
+  notes = "t-14 pins the last_seq guard: without it the third send retakes -0001 and the test fails. Was weak."
+
+[[criterion]]
+  id = "c-13"
+  status = "covered"
+  tests = ["tests/codriver/send_spec.lua:76 — tmux configured: pasted via tmux, 0 written, 0 gitignore touches", "tests/codriver/send_spec.lua:88 — in-editor terminal: vendored send, 0 written", "tests/codriver/init_spec.lua:564 — handler routes through codriver.send with submit = not bang"]
+  notes = "Route order and 'no file queued' asserted for both modes (detection itself is faked — NOTE)."
+
+[[criterion]]
+  id = "c-14"
+  status = "covered"
+  tests = ["tests/codriver/send_spec.lua:149 — submit=false queues draft=true, notification says draft", "tests/nvim/inbox_send_check.lua:194 — real :CodriverSendText! writes exactly one *.draft.md", "tests/codriver/hook_session_context_spec.lua:95 — DRAFT_HEADING's suffix equals inbox.name's draft suffix and matches no message (t-15)", "tests/codriver/hook_session_context_spec.lua:109 — DRAFT_NEVER_ACT: 'wait for the user', 'never act on it', 'no reply' (t-15)"]
+  notes = "t-15 ties the heading pattern to the writer's real draft name and pins the wait step. Was weak."
+
+[[criterion]]
+  id = "c-15"
+  status = "covered"
+  tests = ["tests/codriver/hook_session_context_spec.lua:67 — REPLY_PATH names replies/<name>.md.reply.md; :116 reply before delete", "tests/nvim/hook_settings_check.lua:182 — the reply path read from the real instruction text is allowed by the hook", "tests/codriver/hook_inbox_bash_spec.lua:31 — rm of a reply allowed", "tests/nvim/inbox_watch_check.lua:145 — watch ignores a reply; inbox_spec never counts replies/ as pending"]
+  notes = "Instruction, carve-out and not-pending each asserted."
+
+[[criterion]]
+  id = "c-16"
+  status = "covered"
+  tests = ["tests/nvim/inbox_lifecycle_check.lua:122 — reply consumed within 2 s, INFO notification naming the message, window and buffer unchanged", "tests/nvim/inbox_lifecycle_check.lua:182 — :CodriverReplies shows the reply, headed; modifiable=false, readonly", "tests/codriver/replies_spec.lua:129 — growing file never read; :162 dot-temp reply never read or deleted", "tests/nvim/inbox_lifecycle_check.lua:194 — slow writer, no partial seen"]
+  notes = "Every clause asserted; 'Claude replied' wording itself is not (NOTE)."
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped README.md: no mutation adapter for .md"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/gitignore.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/claude_settings.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/decision.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/inbox_bash.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/prompt_context.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/hook/session_context.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/inbox.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/init.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/replies.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/send.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/session.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/status.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/statusline.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped lua/codriver/winbar.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped scripts/codriver-inbox-watch.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped scripts/codriver-prompt-hook.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped scripts/codriver-session-hook.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/fixtures/write_corpus.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/gitignore_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_claude_settings_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_decision_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_inbox_bash_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_prompt_context_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/hook_session_context_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/inbox_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/init_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/readme_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/replies_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/send_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/session_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/status_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/codriver/statusline_spec.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/attach_cmd_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/command_surface_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/enforcement_inbox_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/hook_install_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/hook_settings_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/inbox_lifecycle_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/inbox_send_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/inbox_watch_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/prompt_hook_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "skipped tests/nvim/session_hook_check.lua: no mutation adapter for .lua"
+
+[[finding]]
+  severity = "NOTE"
+  text = "mutation skipped: no mutation adapter for .lua — verdict rests on criterion coverage alone. Full suite green on 71c9236 via dross test: 797 busted successes / 0 failures, test-nvim all checks passed."
+
+[[finding]]
+  severity = "NOTE"
+  text = "All seven FLAGs from the previous verify (5b2bcf3) are closed: c-12 seq guard (t-14), c-14 draft heading/wait (t-15), c-9 real-disk append (t-16), stop-on-already-stopped unserve (t-17), attach serves on a listening server (t-18), prompt hook names an unreadable inbox (t-19); the t-7 short-read FLAG was stale — replies.lua:94 has looped to st.size since 7a630bf."
+
+[[finding]]
+  severity = "NOTE"
+  text = "t-7: the replies.lua read loop's multi-read and 'shrank while being read' paths have no test; vim.uv cannot be made to return a short read on a regular file."
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-13: real tmux/terminal detection in send.default_deps is not exercised end to end; routing order is unit-tested with fakes."
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-16: no test asserts the notification says Claude replied — only its INFO level and the message name."
+
+[[finding]]
+  severity = "NOTE"
+  text = "c-6: the end-to-end session-hook check greps 4 of the instruction fragments; read/delete/re-arm/answer are asserted on build() at unit level."

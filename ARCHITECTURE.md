@@ -162,6 +162,45 @@ recording fake `claude`).
 
 _introduced session-bringup · extended unlinked-session-guard · extended external-terminal-tmux · bb21c4d_
 
+### Message inbox
+
+A Claude running outside Neovim that codriver cannot type into gets
+`:CodriverSendText` and review-on-save prompts as message files in
+`<project>/.codriver_messages/`, named so they sort in the order sent, each
+written to a dot-prefixed temp name and renamed into place so Claude never sees
+a partial one (`!` queues a draft for Claude to show to the user and never act
+on). On first use codriver adds `.codriver_messages/` to the project's
+`.gitignore`. A linked Claude is told at session start to keep the shipped
+watch script running and to answer each message, writing its reply under
+`replies/`. A reply poller turns each reply into a focus-neutral notification
+and an entry in the read-only `:CodriverReplies` buffer, while
+`:CodriverStatus` and the winbar show the unanswered count from session start
+(or `:CodriverAttachCmd`) until `:CodriverStop`.
+
+- inbox.write — lua/codriver/inbox.lua:333
+- inbox.pending — lua/codriver/inbox.lua:234
+- inbox.watch_command — lua/codriver/inbox.lua:435
+- codriver-inbox-watch (watch script) — scripts/codriver-inbox-watch.lua:1
+- gitignore.ensure_file — lua/codriver/gitignore.lua:181
+- send.send (queues when no Claude terminal can be typed into) — lua/codriver/send.lua:119
+- session_context.build (SessionStart instructions) — lua/codriver/hook/session_context.lua:75
+- codriver-session-hook (SessionStart entrypoint) — scripts/codriver-session-hook.lua:1
+- claude_settings.SESSION_START_MATCHER — lua/codriver/hook/claude_settings.lua:25
+- session.arm (registers SessionStart) — lua/codriver/session.lua:120
+- replies.tick — lua/codriver/replies.lua:282
+- serve_inbox — lua/codriver/init.lua:233
+- unserve_inbox (also on an already-stopped server) — lua/codriver/init.lua:251
+- CodriverAttachCmd (serves whenever the server listens) — lua/codriver/init.lua:607
+- CodriverReplies — lua/codriver/init.lua:614
+- statusline.inbox_component — lua/codriver/statusline.lua:48
+- README Message inbox — README.md:231
+- inbox_send_check — tests/nvim/inbox_send_check.lua:1
+- inbox_watch_check — tests/nvim/inbox_watch_check.lua:1
+- inbox_lifecycle_check — tests/nvim/inbox_lifecycle_check.lua:1
+- session_hook_check — tests/nvim/session_hook_check.lua:1
+
+_introduced message-inbox · 4128b8b_
+
 ### Option resolution
 
 `setup(opts)` splits codriver's top-level options from nested claudecode ones,
@@ -190,17 +229,21 @@ next prompt. As navigator it also lists what Claude may write and which shell
 and dross calls it may run, each filtered through the enforcing decision so the
 list and the hook cannot disagree; an unlinked Claude gets its matched role plus
 how to link, and with no live session the prompt passes through untouched.
+A linked Claude also hears which inbox messages are unanswered, oldest first,
+or that the inbox could not be read, never an unreadable inbox passed off as
+empty.
 
-- prompt_context.build — lua/codriver/hook/prompt_context.lua:291
+- prompt_context.build — lua/codriver/hook/prompt_context.lua:382
+- prompt_context inbox_line — lua/codriver/hook/prompt_context.lua:338
 - bash.runnable_examples — lua/codriver/hook/bash.lua:276
 - dross_policy.allowed_calls — lua/codriver/hook/dross_policy.lua:137
 - codriver-prompt-hook (UserPromptSubmit entrypoint) — scripts/codriver-prompt-hook.lua:22
-- session.arm (registers UserPromptSubmit) — lua/codriver/session.lua:91
+- session.arm (registers UserPromptSubmit) — lua/codriver/session.lua:120
 - prompt_hook_check — tests/nvim/prompt_hook_check.lua:1
 - prompt_role_flip_check — tests/nvim/prompt_role_flip_check.lua:1
 - navigator_parity_check — tests/nvim/navigator_parity_check.lua:1
 
-_introduced navigator-writes · 32a35fb_
+_introduced navigator-writes · extended message-inbox · d0525cf_
 
 ### Plugin setup
 
@@ -233,17 +276,20 @@ write, so the hook only ever sees flat strings), and
 visible without reading config. The hook resolves its session (linked,
 unlinked or none) through one shared resolver that also carries the payload's
 transcript path into the decision, and registering it leaves every other hook
-in `settings.local.json` intact.
+in `settings.local.json` intact. A navigator's Bash may also run the exact inbox
+watch command and a plain `rm` of files the inbox covers. Recursive deletes,
+the folder itself and an `rm` that names any other path are still refused.
 
-- decision.M.decide — lua/codriver/hook/decision.lua:448
+- decision.M.decide — lua/codriver/hook/decision.lua:544
+- inbox_bash.allows — lua/codriver/hook/inbox_bash.lua:69
 - live.resolve — lua/codriver/hook/live.lua:244
 - bash.M.allows — lua/codriver/hook/bash.lua:347
 - bash.M.effective_allowlist — lua/codriver/hook/bash.lua:184
 - state.M.probe — lua/codriver/hook/state.lua:283
 - state bash_allow_field (scoped entries resolved) — lua/codriver/hook/state.lua:101
 - notify.M.refused — lua/codriver/hook/notify.lua:25
-- claude_settings.M.install — lua/codriver/hook/claude_settings.lua:238
-- claude_settings is_hook_array_path — lua/codriver/hook/claude_settings.lua:103
+- claude_settings.M.install — lua/codriver/hook/claude_settings.lua:252
+- claude_settings is_hook_array_path — lua/codriver/hook/claude_settings.lua:116
 - codriver-hook live.resolve (entrypoint) — scripts/codriver-hook.lua:150
 - check_bash_allowlist — lua/codriver/health.lua:274
 - enforcement_write_check — tests/nvim/enforcement_write_check.lua:1
@@ -251,8 +297,9 @@ in `settings.local.json` intact.
 - enforcement_liveness_check — tests/nvim/enforcement_liveness_check.lua:1
 - enforcement_notify_check — tests/nvim/enforcement_notify_check.lua:1
 - health_check — tests/nvim/health_check.lua:1
+- enforcement_inbox_check — tests/nvim/enforcement_inbox_check.lua:1
 
-_introduced role-enforcement · extended public-config-surface · extended navigator-writes · extended external-terminal-tmux · 8e78409_
+_introduced role-enforcement · extended public-config-surface · extended navigator-writes · extended external-terminal-tmux · extended message-inbox · 35464df_
 
 ### Role visibility
 
@@ -443,19 +490,22 @@ are allowed only under its writable roots: `.dross/` (less `gate/` and
 user-settings `autoMemoryDirectory`, then git-root keying, then beside the
 transcript — never from the repo's own `.claude` settings, failing closed on an
 unreadable settings file, and refused outright if it would take in the project,
-Claude's config dir or HOME), and each configured `write_allow` entry.
+Claude's config dir or HOME), the session project's `.codriver_messages/` (only
+the files inside it, and only while its realpath is exactly that folder), and
+each configured `write_allow` entry.
 Everything else still denies, and Bash stays governed solely by `bash_allow`.
 Targets are matched after resolving `..` and symlinks, with a
 path-segment boundary (no glob), so no root can be escaped; the list validates
 at `setup()` and round-trips through session state across a Neovim restart.
 
-- decision.writable_roots — lua/codriver/hook/decision.lua:246
-- decision.resolve_path — lua/codriver/hook/decision.lua:91
-- decision.memory_dir — lua/codriver/hook/decision.lua:158
-- decision memory_too_broad — lua/codriver/hook/decision.lua:219
+- decision.writable_roots — lua/codriver/hook/decision.lua:281
+- decision inbox_root — lua/codriver/hook/decision.lua:257
+- decision.resolve_path — lua/codriver/hook/decision.lua:93
+- decision.memory_dir — lua/codriver/hook/decision.lua:163
+- decision memory_too_broad — lua/codriver/hook/decision.lua:224
 - memory_dir.resolve — lua/codriver/hook/memory_dir.lua:147
 - live.memory_dir — lua/codriver/hook/live.lua:190
-- decision.WRITE_TOOL_PATH_FIELD — lua/codriver/hook/decision.lua:59
+- decision.WRITE_TOOL_PATH_FIELD — lua/codriver/hook/decision.lua:61
 - config.CODRIVER_KEYS.write_allow — lua/codriver/config.lua:32
 - state.M.publish·state.M.probe write_allow field — lua/codriver/hook/state.lua:19
 - check_write_allowlist — lua/codriver/health.lua:317
@@ -465,4 +515,4 @@ at `setup()` and round-trips through session state across a Neovim restart.
 - hook_live_memory_spec — tests/codriver/hook_live_memory_spec.lua:1
 - hook_state_spec — tests/codriver/hook_state_spec.lua:160
 
-_introduced write-allowlist · extended navigator-writes · extended external-terminal-tmux · 53b9e5a_
+_introduced write-allowlist · extended navigator-writes · extended external-terminal-tmux · extended message-inbox · f2473aa_

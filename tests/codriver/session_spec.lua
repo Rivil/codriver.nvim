@@ -112,9 +112,12 @@ end
 ---shared `events` log — arming is a preflight, and open-then-write is exactly
 ---as much a bug as write-after-open.
 local function fake_claude_settings()
-  local fake = { installs = {} }
-  fake.install = function(path, command, hook_event)
-    table.insert(fake.installs, { path = path, command = command, hook_event = hook_event })
+  local fake = {
+    installs = {},
+    SESSION_START_MATCHER = require("codriver.hook.claude_settings").SESSION_START_MATCHER,
+  }
+  fake.install = function(path, command, hook_event, matcher)
+    table.insert(fake.installs, { path = path, command = command, hook_event = hook_event, matcher = matcher })
     table.insert(events, "claude_settings.install")
   end
   return fake
@@ -274,10 +277,13 @@ describe("codriver.session", function()
     it("registers the hooks before the vendored server ever starts", function()
       session.ensure_server()
 
-      assert.are.same(
-        { "claude_settings.install", "claude_settings.install", "claude_settings.install", "vendor.start" },
-        events
-      )
+      assert.are.same({
+        "claude_settings.install",
+        "claude_settings.install",
+        "claude_settings.install",
+        "claude_settings.install",
+        "vendor.start",
+      }, events)
     end)
 
     it("registers the PreToolUse hook against the current working directory", function()
@@ -295,7 +301,7 @@ describe("codriver.session", function()
     it("also registers the Stop hook against the same settings path", function()
       session.ensure_server()
 
-      assert.are.equal(3, #claude_settings.installs)
+      assert.are.equal(4, #claude_settings.installs)
       assert.are.equal(CWD .. "/.claude/settings.local.json", claude_settings.installs[2].path)
       assert.are.equal("Stop", claude_settings.installs[2].hook_event)
       assert.is_truthy(
@@ -308,7 +314,7 @@ describe("codriver.session", function()
     it("also registers the UserPromptSubmit hook, third, against the same settings path", function()
       session.ensure_server()
 
-      assert.are.equal(3, #claude_settings.installs)
+      assert.are.equal(4, #claude_settings.installs)
       assert.are.equal(CWD .. "/.claude/settings.local.json", claude_settings.installs[3].path)
       assert.are.equal("UserPromptSubmit", claude_settings.installs[3].hook_event)
       assert.is_truthy(
@@ -319,6 +325,25 @@ describe("codriver.session", function()
       )
     end)
 
+    it("also registers the SessionStart hook, fourth, matched on the sources a session starts from", function()
+      session.ensure_server()
+
+      assert.are.equal(4, #claude_settings.installs)
+      local install = claude_settings.installs[4]
+      assert.are.equal(CWD .. "/.claude/settings.local.json", install.path)
+      assert.are.equal("SessionStart", install.hook_event)
+      assert.are.equal(claude_settings.SESSION_START_MATCHER, install.matcher)
+      assert.is_string(install.matcher)
+      assert.is_truthy(
+        install.command:match("^nvim %-%-clean %-l .*/scripts/codriver%-session%-hook%.lua$"),
+        "expected the registered SessionStart command to run scripts/codriver-session-hook.lua under --clean, got "
+          .. tostring(install.command)
+      )
+      for i = 1, 3 do
+        assert.is_nil(claude_settings.installs[i].matcher, "only SessionStart passes a matcher")
+      end
+    end)
+
     it("re-registers on every ensure_server(), including when already running", function()
       -- The already_running branch returns early — arming has to happen before
       -- that, or deleting settings.local.json and calling ensure_server() again
@@ -327,9 +352,9 @@ describe("codriver.session", function()
       session.ensure_server()
 
       assert.are.equal(
-        6,
+        8,
         #claude_settings.installs,
-        "two ensure_server() calls, three installs each (PreToolUse + Stop + UserPromptSubmit)"
+        "two ensure_server() calls, four installs each (PreToolUse + Stop + UserPromptSubmit + SessionStart)"
       )
     end)
 
@@ -375,6 +400,7 @@ describe("codriver.session", function()
         "claude_settings.install",
         "claude_settings.install",
         "claude_settings.install",
+        "claude_settings.install",
         "vendor.start",
         "terminal.open",
       }, events)
@@ -388,11 +414,13 @@ describe("codriver.session", function()
       local again = session.start()
 
       assert.is_true(again.already_running)
-      assert.are.same(
-        { "claude_settings.install", "claude_settings.install", "claude_settings.install", "terminal.open" },
-        events,
-        ":CodriverStart is also a request for somewhere to talk, and ensure_server() re-arms on the way there"
-      )
+      assert.are.same({
+        "claude_settings.install",
+        "claude_settings.install",
+        "claude_settings.install",
+        "claude_settings.install",
+        "terminal.open",
+      }, events, ":CodriverStart is also a request for somewhere to talk, and ensure_server() re-arms on the way there")
     end)
 
     it("opens no terminal when the server could not bind", function()
@@ -562,7 +590,7 @@ describe("codriver.session", function()
 
       session.ensure_server()
 
-      assert.are.equal(cwd .. "/.claude/settings.local.json", claude_settings.installs[4].path, "arm() did re-run")
+      assert.are.equal(cwd .. "/.claude/settings.local.json", claude_settings.installs[5].path, "arm() did re-run")
       assert.are.same({ CWD }, hook_state.served, "the project is fixed for the session — no :cd republish")
     end)
 

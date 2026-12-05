@@ -1,4 +1,6 @@
 local bash = require("codriver.hook.bash")
+local inbox = require("codriver.inbox")
+local inbox_bash = require("codriver.hook.inbox_bash")
 
 local M = {}
 
@@ -126,7 +128,10 @@ local DROSS_PROTECTED = {
 }
 
 local OUTSIDE_RULE = "Write/Edit is navigator-allowed only under .dross/, "
-  .. "this project's Claude memory directory, or a write_allow entry"
+  .. "this project's Claude memory directory, codriver's "
+  .. inbox.DIR
+  .. "/ message inbox, "
+  .. "or a write_allow entry"
 
 ---The directory holding `path`: everything before its last "/". Plain byte
 ---scan, never a pattern, so no character in the path can be read as magic.
@@ -231,16 +236,46 @@ end
 ---@class codriver.WritableRoot
 ---@field path string resolved absolute path
 ---@field label string how the root is named to the navigator
----@field kind "dross"|"memory"|"write_allow"
+---@field kind "dross"|"memory"|"inbox"|"write_allow"
 ---@field excludes string[]? sub-paths of `path` that stay refused (case-insensitive)
 ---@field descendants_only boolean? true: `path` itself is not writable, only what is under it
 ---@field shown string? memory root only: the directory as Claude names it, unresolved
+
+---The message inbox of the folder the session's Neovim serves, resolved as a
+---write target is, or nil when it gets no allowance (c-3, c-4).
+---
+---Keyed to `session.project_dir`, never Claude's cwd or project root: the
+---inbox is the one Neovim reads, wherever Claude was started. The project is
+---resolved through `realpath` (so /tmp -> /private/tmp still matches), then the
+---folder's own name is resolved and must land exactly where it was named. A
+---folder that is itself a symlink — out of the project, or onto another
+---directory inside it — or that dangles is not the inbox codriver created: no
+---allowance. A relative or empty project_dir fails closed.
+---@param session table?
+---@param realpath function?
+---@return string?
+local function inbox_root(session, realpath)
+  local project_dir = type(session) == "table" and session.project_dir or nil
+  if type(project_dir) ~= "string" or project_dir:sub(1, 1) ~= "/" then
+    return nil
+  end
+  local project = M.resolve_path(project_dir, "/", realpath)
+  if not project then
+    return nil
+  end
+  local expected = inbox.dir(project)
+  local resolved = M.resolve_path(inbox.dir(project_dir), "/", realpath)
+  if resolved ~= expected then
+    return nil
+  end
+  return resolved
+end
 
 ---Every location a navigator may write, each resolved exactly as a write
 ---target is (relative to `ctx.project_root`, through `ctx.realpath`), so the
 ---write branch compares like with like. This is the only allowance source for
 ---navigator writes; the prompt context renders the same list.
----@param session { write_allow: table? }?
+---@param session { write_allow: table?, project_dir: string? }?
 ---@param ctx { project_root: string?, transcript_path: string?, memory_dir: string|false|nil, claude_config_dir: string?, home: string?, realpath: function? }?
 ---@return codriver.WritableRoot[]
 function M.writable_roots(session, ctx)
@@ -305,6 +340,17 @@ function M.writable_roots(session, ctx)
     end
   end
 
+  -- Last, so every root listed before the inbox existed keeps its order.
+  local messages = inbox_root(session, realpath)
+  if messages then
+    table.insert(roots, {
+      path = messages,
+      label = inbox.DIR .. "/",
+      kind = "inbox",
+      descendants_only = true,
+    })
+  end
+
   return roots
 end
 
@@ -357,8 +403,9 @@ local function test_commands_file_rule(target, session, realpath)
   if type(file) ~= "string" or file == "" then
     return nil
   end
-  local rule = ("%s is the test-commands file, which allowlists test commands, "
-    .. "and is never navigator-writable"):format(file)
+  local rule = ("%s is the test-commands file, which allowlists test commands, " .. "and is never navigator-writable"):format(
+    file
+  )
   local resolved = M.resolve_path(file, "/", realpath)
   if not resolved then
     return rule .. "; it could not be resolved, so no write can be shown not to reach it"
@@ -430,6 +477,53 @@ local function navigator_write(path, session, ctx)
   return false, excluded_rule or OUTSIDE_RULE
 end
 
+---Whether a navigator Bash command is one of the inbox's own: the exact watch
+---command for the folder the session serves, or an rm of paths the inbox root
+---covers (codriver.hook.inbox_bash). An rm argument is resolved exactly as a
+---Write target is — from the payload's cwd, through realpath — and one that
+---reaches the test-commands file or a protected .dross/ path is refused here
+---too, whatever covers it.
+---@param command any
+---@param session table
+---@param ctx table?
+---@return boolean
+local function inbox_bash_allows(command, session, ctx)
+  local project_dir = session.project_dir
+  if type(project_dir) ~= "string" or project_dir:sub(1, 1) ~= "/" then
+    return false
+  end
+
+  local root = nil
+  local resolve = function()
+    return nil
+  end
+  if type(ctx) == "table" then
+    for _, candidate in ipairs(M.writable_roots(session, ctx)) do
+      if candidate.kind == "inbox" then
+        root = candidate
+      end
+    end
+    local base = type(ctx.cwd) == "string" and ctx.cwd ~= "" and ctx.cwd or ctx.project_root
+    resolve = function(path)
+      if path:sub(1, 1) ~= "/" and type(base) ~= "string" then
+        return nil
+      end
+      local target = M.resolve_path(path, base or "/", ctx.realpath)
+      if not target or test_commands_file_rule(target, session, ctx.realpath) or dross_protected_rule(target, ctx) then
+        return nil
+      end
+      return target
+    end
+  end
+
+  return inbox_bash.allows(command, {
+    watch = inbox.watch_command(project_dir),
+    root = root,
+    resolve = resolve,
+    covers = M.covers,
+  })
+end
+
 ---Pure decision core for the PreToolUse hook: no vim.* here, this is
 ---busted-testable and must stay that way.
 ---
@@ -442,7 +536,9 @@ end
 ---refused command that is one of `session.test_commands_elsewhere` is named
 ---as scoped to other projects rather than as off the allowlist.
 ---`session.test_commands_file` is never navigator-writable, whatever covers it.
----@param session { live: boolean, role: string?, test_command: string?, test_commands: string[]?, test_commands_elsewhere: string[]?, test_commands_file: string?, bash_allow: table?, write_allow: table? }?
+---`session.project_dir` is the folder that session's Neovim serves; its
+---message inbox is navigator-writable (c-3).
+---@param session { live: boolean, role: string?, test_command: string?, test_commands: string[]?, test_commands_elsewhere: string[]?, test_commands_file: string?, bash_allow: table?, write_allow: table?, project_dir: string? }?
 ---@param ctx { project_root: string?, cwd: string?, transcript_path: string?, memory_dir: string|false|nil, claude_config_dir: string?, home: string?, realpath: function? }?
 ---@return { permission: "allow"|"deny", reason: string? }
 function M.decide(payload, session, ctx)
@@ -464,6 +560,9 @@ function M.decide(payload, session, ctx)
 
   if tool == "Bash" then
     local tool_input = payload.tool_input or {}
+    if inbox_bash_allows(tool_input.command, session, ctx) then
+      return { permission = "allow" }
+    end
     local verdict = bash.evaluate(tool_input.command, session.test_command, session.bash_allow, session.test_commands)
     if verdict.allow then
       return { permission = "allow" }

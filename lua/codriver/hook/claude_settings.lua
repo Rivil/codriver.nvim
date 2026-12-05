@@ -5,12 +5,24 @@ local M = {}
 -- them and needs real filesystem primitives, so it lives here but is only
 -- exercised headlessly (tests/nvim/hook_settings_check.lua).
 
--- codriver-hook.lua (PreToolUse), codriver-review-hook.lua (Stop) and
--- codriver-prompt-hook.lua (UserPromptSubmit) are all codriver's own —
--- checked as separate markers, not one pattern, since "codriver%-hook%.lua"
--- is not a substring of either of the others. A user command that merely
--- mentions codriver ("codriver-notes.sh") matches none of them.
-local HOOK_MARKERS = { "codriver%-hook%.lua", "codriver%-review%-hook%.lua", "codriver%-prompt%-hook%.lua" }
+-- codriver-hook.lua (PreToolUse), codriver-review-hook.lua (Stop),
+-- codriver-prompt-hook.lua (UserPromptSubmit) and codriver-session-hook.lua
+-- (SessionStart) are all codriver's own — checked as separate markers, not one
+-- pattern, since "codriver%-hook%.lua" is not a substring of any of the others.
+-- A user command that merely mentions codriver ("codriver-notes.sh",
+-- "codriver-session-notes.sh") matches none of them.
+local HOOK_MARKERS = {
+  "codriver%-hook%.lua",
+  "codriver%-review%-hook%.lua",
+  "codriver%-prompt%-hook%.lua",
+  "codriver%-session%-hook%.lua",
+}
+
+---The SessionStart matcher codriver registers: the sources a session starts
+---from. startup, resume and clear each begin a context with no inbox
+---instructions in it (c-6); compact is listed too, since a compacted context
+---may have summarised them away.
+M.SESSION_START_MATCHER = "startup|resume|clear|compact"
 
 ---True when `entry` is a hook entry codriver itself registered, identified
 ---by the hook script's basename rather than a full command match — a moved
@@ -41,8 +53,9 @@ end
 ---@param command string
 ---@param hook_event string|nil defaults to "PreToolUse", so the pre-existing
 ---  2-arg call site (session.lua's `install(path, hook_command())`) keeps working.
+---@param matcher string|nil defaults to the literal wildcard "*"
 ---@return table
-function M.merge(existing, command, hook_event)
+function M.merge(existing, command, hook_event, matcher)
   hook_event = hook_event or "PreToolUse"
 
   local doc = {}
@@ -64,7 +77,7 @@ function M.merge(existing, command, hook_event)
   end
 
   table.insert(target_entries, {
-    matcher = "*",
+    matcher = matcher or "*",
     hooks = { { type = "command", command = command } },
   })
 
@@ -235,7 +248,8 @@ end
 ---@param path string
 ---@param command string
 ---@param hook_event string|nil
-function M.install(path, command, hook_event)
+---@param matcher string|nil see merge()
+function M.install(path, command, hook_event, matcher)
   local existing = nil
   if vim.fn.filereadable(path) == 1 then
     local raw = table.concat(vim.fn.readfile(path), "\n")
@@ -246,7 +260,7 @@ function M.install(path, command, hook_event)
     existing = decoded
   end
 
-  local doc = M.merge(existing, command, hook_event)
+  local doc = M.merge(existing, command, hook_event, matcher)
   local encoded = M.encode(doc)
 
   vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p", tonumber("700", 8))

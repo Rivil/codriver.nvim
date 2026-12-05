@@ -99,13 +99,20 @@ local function prompt_hook_command()
   return ("nvim --clean -l %s/scripts/codriver-prompt-hook.lua"):format(plugin_root())
 end
 
+---The command registered as codriver's SessionStart hook — the inbox
+---instructions a linked Claude starts with (c-6). Same `--clean -l` shape.
+---@return string
+local function session_hook_command()
+  return ("nvim --clean -l %s/scripts/codriver-session-hook.lua"):format(plugin_root())
+end
+
 ---Fires at most once per session: a non-default terminal cwd is out of this
 ---phase's scope, and enforcement armed at `vim.fn.getcwd()` regardless would
 ---otherwise look installed while quietly watching the wrong directory.
 local warned_cwd_scope = false
 
----Register codriver's PreToolUse, Stop and UserPromptSubmit hooks against the
----current working directory.
+---Register codriver's PreToolUse, Stop, UserPromptSubmit and SessionStart
+---hooks against the current working directory.
 ---Called on every `ensure_server()`, including when a session is already
 ---running — that is the one call every `:Codriver*` preflight goes through,
 ---so it is the one place arming can be guaranteed.
@@ -134,6 +141,13 @@ local function arm()
   -- Likewise for hooks.UserPromptSubmit: merge() keeps the user's own prompt
   -- hooks there and replaces only codriver's entry (c-9).
   claude_settings().install(settings_path, prompt_hook_command(), "UserPromptSubmit")
+  -- And hooks.SessionStart, matched on the sources a session starts from.
+  claude_settings().install(
+    settings_path,
+    session_hook_command(),
+    "SessionStart",
+    claude_settings().SESSION_START_MATCHER
+  )
   return dir
 end
 

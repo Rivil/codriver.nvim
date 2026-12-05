@@ -33,7 +33,20 @@ local ok, document = pcall(function()
     CODRIVER_STATE_FILE = os.getenv("CODRIVER_STATE_FILE"),
     CLAUDE_PROJECT_DIR = os.getenv("CLAUDE_PROJECT_DIR"),
   }, payload)
-  local text = require("codriver.hook.prompt_context").build(resolution)
+  -- A linked Claude also hears which inbox messages are still unanswered
+  -- (c-7). Listed lazily and inside build()'s own guard: an inbox that cannot
+  -- be read never costs Claude its role context. pending()'s reason is passed
+  -- on, not dropped, so an unreadable inbox is named rather than silent.
+  local function pending()
+    local session = resolution.kind == "linked" and resolution.sessions[1] or nil
+    local project_dir = type(session) == "table" and session.project_dir or nil
+    if type(project_dir) ~= "string" or project_dir:sub(1, 1) ~= "/" then
+      return {}
+    end
+    local inbox = require("codriver.inbox")
+    return inbox.pending(inbox.dir(project_dir))
+  end
+  local text = require("codriver.hook.prompt_context").build(resolution, nil, { pending = pending })
   if type(text) ~= "string" or text == "" then
     return nil
   end
